@@ -31,6 +31,16 @@ Para cada site, registrar o que for possível observar:
 
 Preferir `get_page_text` e `read_page` para ler o conteúdo. Usar captura de tela só quando o layout visual for o ponto da análise.
 
+## Referências de DESIGN.md (awesome-design-md)
+
+Quando o trabalho envolver melhorias visuais ou busca de padrões de interface em sistema de design, consultar o catálogo remoto `https://github.com/VoltAgent/awesome-design-md` via `npm run design:refs`:
+
+- **Padrão (3 aleatórios):** `npm run design:refs`
+- **Slugs indicados pelo usuário:** `npm run design:refs -- <slug1> <slug2>` (ou combinando com aleatórios: `npm run design:refs -- <slug> --random 3`)
+- **Explorar catálogo e seções:** `npm run design:refs -- --list` e `--sections Layout,Components` (ex.: `--random <n>`)
+
+As referências baixadas ficam apenas no diretório temporário do sistema e não devem ser copiadas para dentro do repositório. Todo padrão aproveitado (hierarquia, ritmo vertical, estados vazios/erro, micro-interações) passa pelo filtro da marca abaixo e é traduzido para os tokens `--cm-*`, tema Linho Terracota e fontes Fraunces + Nunito do `DESIGN.md`.
+
 ## Filtro da marca
 
 Antes de propor qualquer ideia, comparar com a marca em `docs/branding-casa-mia.md`:

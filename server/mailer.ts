@@ -44,9 +44,17 @@ export function appBaseUrl(): string | null {
       return null;
     }
   }
-  return isProductionServer()
-    ? null
-    : `http://localhost:${process.env.PORT ?? 3000}`;
+  if (isProductionServer()) return null;
+  const portlessUrl = process.env.PORTLESS_URL?.trim().replace(/\/+$/, "");
+  if (portlessUrl) {
+    try {
+      const url = new URL(portlessUrl);
+      if (["http:", "https:"].includes(url.protocol)) return portlessUrl;
+    } catch {
+      /* Segue para o fallback local com PORT. */
+    }
+  }
+  return `http://localhost:${process.env.PORT ?? 3000}`;
 }
 
 /**

@@ -15,6 +15,8 @@
     "test:posthog-logs": "node --import tsx --test tests/posthog-logs.mjs",
     "dev": "tsx server/index.ts",
     "dev:full": "npm run db:up && npm run dev",
+    "dev:portless": "node scripts/dev-portless.mjs",
+    "dev:full:portless": "npm run db:up && npm run dev:portless",
     "build": "vite build && esbuild server/index.ts --bundle --platform=node --packages=external --format=esm --sourcemap=external --outfile=dist/server.js && node scripts/copy-fiscal-schemas.mjs",
     "start": "node dist/server.js --production",
     "db:migrate": "tsx server/migrate.ts",
@@ -37,6 +39,8 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test:e2e": "playwright test",
+    "test:e2e:local": "node scripts/verify-before-main.mjs --e2e-only",
+    "verify:main": "node scripts/verify-before-main.mjs",
     "test:admin-api": "node --import tsx tests/admin-api.mjs",
     "test:onboarding-db": "node --import tsx tests/onboarding-register-db.mjs",
     "test:item-status-db": "node --import tsx tests/item-status-db.mjs",
@@ -69,7 +73,9 @@
     "test:shared-cache": "node --import tsx tests/shared-cache.mjs",
     "postbuild": "node scripts/posthog-sourcemaps.mjs",
     "test:error-tracking": "node --import tsx --test tests/error-tracking.mjs",
-    "test:fiscal-provider": "node --import tsx --test tests/fiscal-provider.mjs"
+    "test:fiscal-provider": "node --import tsx --test tests/fiscal-provider.mjs",
+    "design:refs": "node scripts/fetch-design-refs.mjs",
+    "test:design-refs": "node --test tests/design-refs.mjs"
   },
   "dependencies": {
     "@animate-ui/react": "^2.0.0",
