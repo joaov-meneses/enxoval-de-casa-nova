@@ -50,6 +50,7 @@ Pré-requisitos: Node.js e Docker.
 2. Suba o PostgreSQL: `npm run db:up`. Para localhost sem HTTPS, use `COOKIE_SECURE=false`.
 3. Instale as dependências com `npm install` e rode `npm run dev`. O servidor aplica as migrações existentes antes de iniciar e responde em `http://localhost:3000`.
 4. Para rodar múltiplas worktrees ou instâncias locais ao mesmo tempo sem conflito de porta, use `npm run dev:portless` (ou `npm run dev:full:portless`, ou simplesmente `portless` se instalado globalmente com Node 24+). Cada worktree ganha uma URL própria (`http://<branch>.casamia.localhost`, e `http://casamia.localhost` no checkout principal). Em produção (Railway) e no CI o `portless` não é usado.
+5. Antes de fazer merge na `main`, rode localmente `npm run verify:main` (ou `npm run verify:main -- --skip-db` sem Docker, `--e2e-only` para validar só a suíte Playwright contra o build de produção e `--smoke` para um pacote E2E rápido). No GitHub Actions, a CI roda apenas uma vez após o `push` na `main`.
 
 ### PostgreSQL com Docker
 

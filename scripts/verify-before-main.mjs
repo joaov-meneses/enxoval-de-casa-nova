@@ -12,6 +12,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { webkit } from '@playwright/test';
 
 const args = process.argv.slice(2);
 const e2eOnly = args.includes('--e2e-only');
@@ -188,8 +189,6 @@ async function runE2E() {
 
     const smokeSpecs = [
       'tests/auth.spec.ts',
-      'tests/onboarding-journey.spec.ts',
-      'tests/onboarding-quality.spec.ts',
       'tests/legal-pages.spec.ts',
       'tests/consent-banner.spec.ts',
     ];
@@ -215,7 +214,14 @@ async function runE2E() {
   });
   try {
     await waitForHttp(`${offlineUrl}/api/bootstrap`);
-    runSync(playwrightBin, [...playwrightPrefix, 'test', 'tests/documents-offline.spec.ts'], {
+    const offlineArgs = [...playwrightPrefix, 'test', 'tests/documents-offline.spec.ts'];
+    if (smokeOnly && !fs.existsSync(webkit.executablePath())) {
+      console.log(
+        '[aviso] WebKit do Playwright não instalado; ignorando caso "iPhone WebKit" no modo --smoke (instale com: npx playwright install webkit).',
+      );
+      offlineArgs.push('--grep-invert=iPhone');
+    }
+    runSync(playwrightBin, offlineArgs, {
       PLAYWRIGHT_BASE_URL: offlineUrl,
       STORE_TEST_URL: offlineUrl,
     });
