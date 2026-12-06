@@ -5,7 +5,6 @@ import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type Ref 
 import {
   ArrowLeft,
   ArrowRight,
-  CreditCard,
   Eye,
   EyeOff,
   Heart,
@@ -19,7 +18,6 @@ import {
   isGoogleAuthErrorCode,
 } from "../../shared/googleAuth";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, passwordPolicyError } from "../../shared/passwordPolicy";
-import { PAID_PLAN_OFFERS } from "../plans";
 import { PasswordRules } from "./PasswordRules";
 import type { BootstrapData } from "../types";
 import { Brand } from "./Brand";
@@ -41,8 +39,6 @@ const DUPLICATE_ACCOUNT_ERROR =
 // O servidor só exige "@" no e-mail (contas antigas podem ter domínio sem ponto); o cadastro é mais estrito.
 const LOGIN_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+$/;
 const REGISTER_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-const PASS_PRICE = PAID_PLAN_OFFERS.find((offer) => offer.id === "pass")?.price ?? "R$ 99";
 
 type FieldErrors = { email?: string; password?: string };
 
@@ -105,8 +101,8 @@ export function AuthPage({
   useEffect(() => {
     document.title =
       mode === "register"
-        ? "Crie sua conta | Casa Mia"
-        : "Entre, a casa é sua | Casa Mia";
+        ? "Sua casa começa aqui | Casa Mia"
+        : "Que bom te rever | Casa Mia";
     // O link clicado desmonta com o painel: o foco vai para o título do novo modo.
     if (shouldFocusHeading.current) {
       shouldFocusHeading.current = false;
@@ -126,24 +122,27 @@ export function AuthPage({
       </header>
 
       <div className="auth-door">
-        <div className="auth-nino-arch">
-          <Nino pose="wave" size={104} className="auth-nino" />
-        </div>
         <div className="auth-card">
-          <header className="auth-heading">
-            <h1 ref={headingRef} tabIndex={-1} id="auth-title">
-              {mode === "register" ? "Crie sua conta." : "Entre, a casa é sua."}
-            </h1>
-            {mode === "register" ? (
-              <p className="auth-billing">
-                <CreditCard size={16} aria-hidden="true" />
-                <span>
-                  Depois você escolhe: Passe de {PASS_PRICE} ou Mensal com 2 dias grátis, com cartão.
-                </span>
+          <nav className="auth-mode-switch" aria-label="Modo de acesso">
+            <SwitchLink mode="login" current={mode === "login"} onSwitch={() => { if (mode !== "login") setMode("login"); }}>
+              Entrar
+            </SwitchLink>
+            <SwitchLink mode="register" current={mode === "register"} onSwitch={() => { if (mode !== "register") setMode("register"); }}>
+              Criar conta
+            </SwitchLink>
+          </nav>
+          <header className="auth-heading auth-heading-1b">
+            <Nino pose={mode === "register" ? "happy" : "wave"} size={52} className="auth-nino-inline" />
+            <div className="auth-heading-1b-copy">
+              <h1 ref={headingRef} tabIndex={-1} id="auth-title">
+                {mode === "register" ? "Sua casa começa aqui." : "Que bom te rever."}
+              </h1>
+              <p>
+                {mode === "register"
+                  ? "Tudo no lugar certo com o Nino."
+                  : "Continue sua casa nova com calma."}
               </p>
-            ) : (
-              <p>Seu próximo capítulo está esperando por você.</p>
-            )}
+            </div>
           </header>
           {mode === "register" ? (
             <RegisterPanel
@@ -152,7 +151,6 @@ export function AuthPage({
               googleEnabled={googleEnabled}
               initialError={oauthError}
               onClearInitialError={() => setOauthError("")}
-              onSwitchToLogin={() => setMode("login")}
             />
           ) : (
             <LoginPanel
@@ -162,7 +160,6 @@ export function AuthPage({
               initialError={oauthError}
               onClearInitialError={() => setOauthError("")}
               onAuthenticated={onAuthenticated}
-              onSwitchToRegister={() => setMode("register")}
             />
           )}
         </div>
@@ -242,14 +239,14 @@ function EmailField({
 }
 
 /** Link de troca de modo: abre em nova aba normalmente; o clique simples só troca o painel. */
-function SwitchLink({ mode, onSwitch, children }: { mode: AuthMode; onSwitch: () => void; children: string }) {
+function SwitchLink({ mode, current, onSwitch, children }: { mode: AuthMode; current?: boolean; onSwitch: () => void; children: string }) {
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     onSwitch();
   };
   return (
-    <a href={MODE_PATH[mode]} className="auth-switch-link" onClick={onClick}>
+    <a href={MODE_PATH[mode]} className="auth-switch-link" aria-current={current ? "page" : undefined} onClick={onClick}>
       {children}
     </a>
   );
@@ -315,7 +312,6 @@ function LoginPanel({
   initialError,
   onClearInitialError,
   onAuthenticated,
-  onSwitchToRegister,
 }: {
   email: string;
   onEmailChange: (value: string) => void;
@@ -323,7 +319,6 @@ function LoginPanel({
   initialError: string;
   onClearInitialError: () => void;
   onAuthenticated: (data: BootstrapData) => void;
-  onSwitchToRegister: () => void;
 }) {
   const [password, setPassword] = useState("");
   const [visible, setVisible] = useState(false);
@@ -463,12 +458,6 @@ function LoginPanel({
           <SubmitLabel submitting={submitting} idle="Entrar no meu enxoval" busy="Entrando…" />
         </Button>
       </form>
-      <p className="auth-switch">
-        Ainda não tem conta?{" "}
-        <SwitchLink mode="register" onSwitch={onSwitchToRegister}>
-          Criar conta
-        </SwitchLink>
-      </p>
       {googleEnabled && (
         <p className="auth-google-legal">
           Ao continuar com o Google, você concorda com os{" "}
@@ -494,14 +483,12 @@ function RegisterPanel({
   googleEnabled,
   initialError,
   onClearInitialError,
-  onSwitchToLogin,
 }: {
   email: string;
   onEmailChange: (value: string) => void;
   googleEnabled: boolean;
   initialError: string;
   onClearInitialError: () => void;
-  onSwitchToLogin: () => void;
 }) {
   const [password, setPassword] = useState("");
   const [visible, setVisible] = useState(false);
@@ -675,12 +662,6 @@ function RegisterPanel({
           <SubmitLabel submitting={submitting} idle="Criar minha conta" busy="Criando sua conta…" />
         </Button>
       </form>
-      <p className="auth-switch">
-        Já tem conta?{" "}
-        <SwitchLink mode="login" onSwitch={onSwitchToLogin}>
-          Entre por aqui
-        </SwitchLink>
-      </p>
     </section>
   );
 }
