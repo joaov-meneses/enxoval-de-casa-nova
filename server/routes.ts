@@ -30,6 +30,7 @@ import { findOrCreateTrackedProduct, requireTrackableUrl } from './trackedProduc
 import { assertCanAddItem, assertCanCreateEnvironment, assertCanCreateEnxoval, effectivePlanSql, subscriptionRequired, trimToLimits } from './freemium.ts';
 import { registerBillingRoutes, recoverBillingAccess } from './billing.ts';
 import { registerProfileRoutes } from './profile.ts';
+import { registerGoogleAuthRoutes, type GoogleOAuthEndpoints } from './googleAuth.ts';
 import { offerHistories, registerItemOfferRoutes, syncPrimaryOffer } from './itemOffers.ts';
 import { registerPublicHousewarmingRoutes, registerHousewarmingRoutes } from './housewarming.ts';
 import { registerItemDocumentRoutes } from './itemDocuments.ts';
@@ -52,7 +53,7 @@ interface DbUserRow {
   id: string;
   name: string;
   email: string;
-  password_hash: string;
+  password_hash: string | null;
   is_active: boolean;
   is_guest: boolean;
   must_change_password: boolean;
@@ -1016,6 +1017,68 @@ async function getCurrentUser(req: Request) {
   return result.rows[0] ? mapUser(result.rows[0]) : null;
 }
 
+interface HomeRedirectRow {
+  is_guest: boolean;
+  must_change_password: boolean;
+  email_verified_at: Date | null;
+  onboarding_completed_at: Date | null;
+  trial_used: boolean;
+  plan: AccountPlan;
+  enxoval_count: number;
+}
+
+export async function authenticatedHomePath(req: Request): Promise<string | null> {
+  const token = getCookie(req, SESSION_COOKIE);
+  if (!token) return null;
+
+  const result = await getPool().query<HomeRedirectRow>(`
+    SELECT u.is_guest, u.must_change_password, u.email_verified_at, u.onboarding_completed_at,
+           u.trial_used, ${effectivePlanSql('u')} AS plan,
+           (SELECT COUNT(*)::int FROM enxoval_members m WHERE m.user_id = u.id) AS enxoval_count
+    FROM sessions s
+    INNER JOIN users u ON u.id = s.user_id
+    WHERE s.token_hash = $1 AND s.expires_at > now() AND u.is_active = true
+      AND NOT EXISTS (SELECT 1 FROM bans b WHERE b.target_type = 'user' AND b.target_value = u.id::text
+        AND b.revoked_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > now()))
+      AND s.created_at > now() - interval '7 days'
+      AND s.last_activity_at > now() - interval '48 hours'
+      AND (NOT u.must_change_password OR u.password_reset_expires_at > now())
+    LIMIT 1
+  `, [hashSessionToken(token)]);
+
+  const row = result.rows[0];
+  if (!row) return null;
+  if (row.must_change_password) return '/change-password';
+  if (
+    !row.is_guest
+    && Boolean(row.email_verified_at)
+    && !row.onboarding_completed_at
+    && !row.trial_used
+    && row.plan === 'free'
+    && row.enxoval_count === 0
+  ) {
+    return '/comecar';
+  }
+  return '/app';
+}
+
+export function registerAuthenticatedHomeRedirect(app: Express) {
+  app.get('/', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.vary('Cookie');
+    try {
+      const target = await authenticatedHomePath(req);
+      if (target) {
+        res.redirect(302, target);
+        return;
+      }
+    } catch (err) {
+      getLogger().warn({ event: 'auth.home_redirect_failed', err }, 'Falha ao verificar sessão na rota inicial.');
+    }
+    next();
+  });
+}
+
 async function requireCurrentUser(req: Request, allowPasswordChange = false, allowUnverifiedEmail = false) {
   const user = await getCurrentUser(req);
   if (!user) throw new HttpError(401, 'Faça login para continuar.');
@@ -1379,7 +1442,7 @@ async function reorderCategoriesForUser(userId: string, enxovalId: string, categ
   });
 }
 
-export function registerApiRoutes(app: Express) {
+export function registerApiRoutes(app: Express, options?: { googleEndpoints?: GoogleOAuthEndpoints }) {
   const router = express.Router();
   router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   router.use(protectMutationOrigin);
@@ -1397,6 +1460,15 @@ export function registerApiRoutes(app: Express) {
   }));
   registerAdminRoutes(router);
   registerProfileRoutes(router, requireCurrentUser);
+  registerGoogleAuthRoutes(router, {
+    getCurrentUser,
+    requireCurrentUser,
+    createSession,
+    recordUserIpEvent,
+    effectivePlanSql,
+    normalizeEmail,
+    endpoints: options?.googleEndpoints,
+  });
   registerFeedbackRoutes(router, requireCurrentUser);
   registerAiRoutes(router, { requireUser: requireCurrentUser, fetchItems, fetchCategories });
   registerCatalogRoutes(router, { requireUser: requireCurrentUser });
@@ -1538,7 +1610,7 @@ export function registerApiRoutes(app: Express) {
       if (!row?.is_active || !session.rowCount) throw new HttpError(401, 'Faça login novamente para continuar.');
       if (!row.must_change_password) throw new HttpError(409, 'Esta conta não possui uma troca de senha pendente.');
       if (!row.password_reset_expires_at || row.password_reset_expires_at.getTime() <= Date.now()) throw new HttpError(401, 'Sua senha temporária expirou. Solicite uma nova ao suporte.');
-      if (await verifyPassword(password, row.password_hash)) throw new HttpError(400, 'Escolha uma senha diferente da temporária.');
+      if (row.password_hash && await verifyPassword(password, row.password_hash)) throw new HttpError(400, 'Escolha uma senha diferente da temporária.');
       await client.query('UPDATE users SET password_hash = $2, must_change_password = false, password_reset_expires_at = NULL, updated_at = now() WHERE id = $1', [user.id, await hashPassword(password)]);
       await client.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
       await createSession(res, user.id, client);

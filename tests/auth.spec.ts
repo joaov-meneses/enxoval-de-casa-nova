@@ -23,6 +23,7 @@ async function open(page: Page, path: string, size: { width: number; height: num
     ),
   );
   await page.route("**/api/bootstrap**", (route) => route.fulfill({ status: 401, json: { error: "Faça login." } }));
+  await page.route("**/api/auth/providers", (route) => route.fulfill({ status: 200, json: { google: false } }));
   await page.goto(path);
   await page.evaluate(() => document.fonts.ready);
   await expect(page.locator("h1")).toBeVisible();
@@ -40,6 +41,7 @@ test.describe("primeiro acesso com o aviso de cookies", () => {
       test(`${path} em ${size.width}x${size.height}: o aviso não cobre o botão de envio`, async ({ page }) => {
         await page.setViewportSize(size);
         await page.route("**/api/bootstrap**", (route) => route.fulfill({ status: 401, json: { error: "Faça login." } }));
+        await page.route("**/api/auth/providers", (route) => route.fulfill({ status: 200, json: { google: false } }));
         await page.goto(path);
         await page.evaluate(() => document.fonts.ready);
         await expect(page.locator("h1")).toBeVisible();
@@ -772,4 +774,187 @@ test.describe("telas que compartilham .auth-form", () => {
     expect(await read()).toEqual(before);
     expect(before.margin).toBe("0px");
   });
+});
+
+
+test.describe("autenticação com Google", () => {
+  const GOOGLE_SIZES = [
+    { width: 320, height: 568 },
+    { width: 375, height: 667 },
+    { width: 425, height: 800 },
+    { width: 1366, height: 768 },
+  ] as const;
+
+  async function openWithGoogle(page: Page, path: string, size: { width: number; height: number }) {
+    await page.setViewportSize(size);
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "casamia:consent",
+        JSON.stringify({ analytics: false, marketing: false, version: "2026-10", decidedAt: new Date().toISOString() }),
+      ),
+    );
+    await page.route("**/api/bootstrap**", (route) => route.fulfill({ status: 401, json: { error: "Faça login." } }));
+    await page.route("**/api/auth/providers", (route) => route.fulfill({ status: 200, json: { google: true } }));
+    await page.goto(path);
+    await page.evaluate(() => document.fonts.ready);
+  }
+
+  for (const path of ["/login", "/cadastro"] as const) {
+    for (const size of GOOGLE_SIZES) {
+      test(`${path} em ${size.width}x${size.height} exibe Google acima do formulário, sem quebra nem contraste baixo`, async ({ page }) => {
+        await openWithGoogle(page, path, size);
+        const googleBtn = page.getByRole("button", { name: "Continuar com Google" });
+        const divider = page.locator(".auth-divider");
+        const form = page.locator("form.auth-form");
+        const submitBtn = form.locator("button[type=submit]");
+
+        await expect(googleBtn).toBeVisible();
+        await expect(divider).toBeVisible();
+        await expect(divider).toHaveText("ou");
+        await expect(submitBtn).toBeVisible();
+
+        // Sem rolagem horizontal
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+
+        // Botão Google fica acima do <form> e tem área de toque >= 44px
+        const geometry = await page.evaluate(() => {
+          const btn = document.querySelector(".auth-google-button")!;
+          const div = document.querySelector(".auth-divider")!;
+          const fm = document.querySelector("form.auth-form")!;
+          const sub = fm.querySelector("button[type=submit]")!;
+          const card = document.querySelector(".auth-card")!;
+          const toRgb = (cssColor: string) => {
+            const canvas = document.createElement("canvas");
+            canvas.width = 1;
+            canvas.height = 1;
+            const ctx = canvas.getContext("2d")!;
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, 1, 1);
+            ctx.fillStyle = cssColor;
+            ctx.fillRect(0, 0, 1, 1);
+            const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+            return [r, g, b] as const;
+          };
+          const relLum = ([r, g, b]: readonly [number, number, number]) => {
+            const chan = [r, g, b].map((c) => {
+              const s = c / 255;
+              return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+            });
+            return 0.2126 * chan[0] + 0.7152 * chan[1] + 0.0722 * chan[2];
+          };
+          const ratio = (a: string, b: string) => {
+            const l1 = relLum(toRgb(a));
+            const l2 = relLum(toRgb(b));
+            const hi = Math.max(l1, l2);
+            const lo = Math.min(l1, l2);
+            return (hi + 0.05) / (lo + 0.05);
+          };
+
+          const csBtn = getComputedStyle(btn);
+          const csCard = getComputedStyle(card);
+          const btnRect = btn.getBoundingClientRect();
+          const divRect = div.getBoundingClientRect();
+          const fmRect = fm.getBoundingClientRect();
+          const subRect = sub.getBoundingClientRect();
+          return {
+            btnBottom: btnRect.bottom,
+            btnHeight: btnRect.height,
+            divBottom: divRect.bottom,
+            formTop: fmRect.top,
+            submitBottom: subRect.bottom,
+            textContrast: ratio(csBtn.color, csBtn.backgroundColor),
+            borderContrast: ratio(csBtn.borderTopColor, csCard.backgroundColor),
+          };
+        });
+
+        expect(geometry.btnHeight).toBeGreaterThanOrEqual(44);
+        expect(geometry.btnBottom).toBeLessThanOrEqual(geometry.divBottom);
+        expect(geometry.divBottom).toBeLessThanOrEqual(geometry.formTop + 1);
+        expect(geometry.textContrast).toBeGreaterThanOrEqual(4.5);
+        expect(geometry.borderContrast).toBeGreaterThanOrEqual(3);
+
+        // Anel de foco inset visível por teclado
+        await googleBtn.focus();
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Shift+Tab");
+        const focusStyle = await googleBtn.evaluate((el) => {
+          const s = getComputedStyle(el);
+          return { outlineStyle: s.outlineStyle, boxShadow: s.boxShadow };
+        });
+        expect(focusStyle.outlineStyle).toBe("none");
+        expect(focusStyle.boxShadow).toContain("inset");
+
+        if (size.width === 1366) {
+          expect(geometry.btnBottom).toBeLessThanOrEqual(size.height);
+          expect(geometry.submitBottom).toBeLessThanOrEqual(size.height);
+        }
+        if (path === "/login" && (size.width === 375 || size.width === 425)) {
+          expect(geometry.btnBottom).toBeLessThanOrEqual(size.height);
+          expect(geometry.submitBottom).toBeLessThanOrEqual(size.height);
+        }
+
+        if (path === "/login") {
+          const legal = page.locator(".auth-google-legal");
+          await expect(legal).toBeVisible();
+          await expect(legal.getByRole("link", { name: "Termos de Uso" })).toHaveAttribute("href", "/termos");
+          await expect(legal.getByRole("link", { name: "Política de Privacidade" })).toHaveAttribute("href", "/privacidade");
+        }
+      });
+    }
+  }
+
+  test("/login e /cadastro iniciam OAuth com payload certo e evitam clique duplo", async ({ page }) => {
+    for (const [path, expectedPayload] of [
+      ["/login", { mode: "login" }],
+      ["/cadastro", { mode: "register", emailMarketing: false }],
+    ] as const) {
+      await openWithGoogle(page, path, { width: 375, height: 667 });
+      const bodies: unknown[] = [];
+      await page.route("**/api/auth/google/start", async (route) => {
+        bodies.push(route.request().postDataJSON());
+        await new Promise((r) => setTimeout(r, 120));
+        await route.fulfill({ status: 200, json: { url: `${path}#oauth-started` } });
+      });
+
+      const googleBtn = page.locator(".auth-google-button");
+      await googleBtn.click();
+      await expect(page.getByRole("button", { name: "Conectando com o Google…" })).toHaveAttribute("aria-disabled", "true");
+      // Segundo clique durante o envio deve ser ignorado
+      await googleBtn.click({ force: true });
+      await expect(page).toHaveURL(new RegExp(`${path}#oauth-started$`));
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0]).toMatchObject(expectedPayload);
+    }
+  });
+
+  test("exibe mensagens amigáveis para ?auth_error e limpa o parâmetro da URL", async ({ page }) => {
+    await openWithGoogle(page, "/login?auth_error=cancelled", { width: 375, height: 667 });
+    await expect(page.getByRole("alert")).toContainText("Você cancelou a entrada com o Google");
+    await expect(page).toHaveURL(/\/login$/);
+
+    await openWithGoogle(page, "/cadastro?auth_error=unverified_email", { width: 375, height: 667 });
+    await expect(page.getByRole("alert")).toContainText("O e-mail da sua conta Google ainda não foi confirmado pelo Google");
+    await expect(page).toHaveURL(/\/cadastro$/);
+  });
+
+  for (const path of ["/login", "/cadastro"] as const) {
+    for (const size of [{ width: 375, height: 667 }, { width: 320, height: 568 }]) {
+      test(`${path} com Google em ${size.width}x${size.height}: aviso de cookies não cobre o botão de envio`, async ({ page }) => {
+        await page.setViewportSize(size);
+        await page.route("**/api/bootstrap**", (route) => route.fulfill({ status: 401, json: { error: "Faça login." } }));
+        await page.route("**/api/auth/providers", (route) => route.fulfill({ status: 200, json: { google: true } }));
+        await page.goto(path);
+        await page.evaluate(() => document.fonts.ready);
+        await expect(page.locator("h1")).toBeVisible();
+        test.skip((await page.locator(".consent-banner").count()) === 0, "build sem chave de análise: o aviso não aparece");
+        const submit = page.locator("form button[type=submit]");
+        await submit.scrollIntoViewIfNeeded();
+        const overlap = await submit.evaluate((el) => {
+          const banner = document.querySelector(".consent-banner")!;
+          return el.getBoundingClientRect().bottom > banner.getBoundingClientRect().top + 1;
+        });
+        expect(overlap).toBe(false);
+      });
+    }
+  }
 });

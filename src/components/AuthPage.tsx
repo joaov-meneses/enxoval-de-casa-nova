@@ -11,14 +11,20 @@ import {
   Heart,
   LoaderCircle,
 } from "@/src/components/icons";
-import { ApiError, login, register } from "../api";
+import { ApiError, fetchAuthProviders, login, register, startGoogleAuth } from "../api";
 import { isAppPath } from "../appRoute";
+import * as analytics from "../analytics";
+import {
+  GOOGLE_AUTH_ERROR_MESSAGES,
+  isGoogleAuthErrorCode,
+} from "../../shared/googleAuth";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, passwordPolicyError } from "../../shared/passwordPolicy";
 import { PAID_PLAN_OFFERS } from "../plans";
 import { PasswordRules } from "./PasswordRules";
 import type { BootstrapData } from "../types";
 import { Brand } from "./Brand";
 import { FORGOT_EMAIL_KEY } from "./ForgotPasswordPage";
+import { GoogleIcon } from "./GoogleIcon";
 import { Nino } from "./Nino";
 
 type AuthMode = "login" | "register";
@@ -45,6 +51,16 @@ function initialMode(): AuthMode {
   return window.location.pathname === MODE_PATH.register ? "register" : "login";
 }
 
+function consumeInitialAuthError(): string {
+  const params = new URLSearchParams(window.location.search);
+  const code = params.get("auth_error");
+  if (!code) return "";
+  params.delete("auth_error");
+  const cleanUrl = `${window.location.pathname}${params.size ? `?${params}` : ""}${window.location.hash}`;
+  window.history.replaceState(window.history.state, "", cleanUrl);
+  return isGoogleAuthErrorCode(code) ? GOOGLE_AUTH_ERROR_MESSAGES[code] : TECHNICAL_ERROR;
+}
+
 /** Falha de rede ou 5xx vira uma frase única; 4xx traz a mensagem do servidor, sem texto técnico cru. */
 function authErrorMessage(err: unknown, mode: AuthMode): string {
   if (!(err instanceof ApiError) || err.status === 0 || err.status >= 500) return TECHNICAL_ERROR;
@@ -63,13 +79,26 @@ export function AuthPage({
   const [mode, setModeState] = useState<AuthMode>(initialMode);
   // O e-mail digitado acompanha a pessoa entre entrar e criar conta; a senha não.
   const [email, setEmail] = useState("");
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [oauthError, setOauthError] = useState(consumeInitialAuthError);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const shouldFocusHeading = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchAuthProviders().then((providers) => {
+      if (active) setGoogleEnabled(providers.google);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Ao trocar de modo, a URL acompanha (para recarregar ou compartilhar manter o modo). Na abertura
   // ela não muda, para não perder o endereço de quem chegou aqui vindo de outra rota.
   const setMode = (next: AuthMode) => {
     shouldFocusHeading.current = true;
+    setOauthError("");
     setModeState(next);
     window.history.replaceState({}, "", MODE_PATH[next]);
   };
@@ -117,11 +146,21 @@ export function AuthPage({
             )}
           </header>
           {mode === "register" ? (
-            <RegisterPanel email={email} onEmailChange={setEmail} onSwitchToLogin={() => setMode("login")} />
+            <RegisterPanel
+              email={email}
+              onEmailChange={setEmail}
+              googleEnabled={googleEnabled}
+              initialError={oauthError}
+              onClearInitialError={() => setOauthError("")}
+              onSwitchToLogin={() => setMode("login")}
+            />
           ) : (
             <LoginPanel
               email={email}
               onEmailChange={setEmail}
+              googleEnabled={googleEnabled}
+              initialError={oauthError}
+              onClearInitialError={() => setOauthError("")}
               onAuthenticated={onAuthenticated}
               onSwitchToRegister={() => setMode("register")}
             />
@@ -230,14 +269,59 @@ function SubmitLabel({ submitting, idle, busy }: { submitting: boolean; idle: st
   );
 }
 
+function GoogleAuthBlock({
+  busy,
+  disabled,
+  onClick,
+}: {
+  busy: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <div className="auth-google-block">
+      <Button
+        variant="brand"
+        size="brand"
+        type="button"
+        className="auth-google-button"
+        aria-disabled={busy || disabled}
+        aria-busy={busy}
+        onClick={onClick}
+      >
+        {busy ? (
+          <>
+            <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />
+            Conectando com o Google…
+          </>
+        ) : (
+          <>
+            <GoogleIcon size={18} />
+            Continuar com Google
+          </>
+        )}
+      </Button>
+      <div className="auth-divider" aria-hidden="true">
+        <span>ou</span>
+      </div>
+    </div>
+  );
+}
+
 function LoginPanel({
   email,
   onEmailChange,
+  googleEnabled,
+  initialError,
+  onClearInitialError,
   onAuthenticated,
   onSwitchToRegister,
 }: {
   email: string;
   onEmailChange: (value: string) => void;
+  googleEnabled: boolean;
+  initialError: string;
+  onClearInitialError: () => void;
   onAuthenticated: (data: BootstrapData) => void;
   onSwitchToRegister: () => void;
 }) {
@@ -246,12 +330,30 @@ function LoginPanel({
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [submitting, setSubmitting] = useState(false);
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
+  const displayError = error || initialError;
+
+  async function continueWithGoogle() {
+    if (submitting || googleSubmitting) return;
+    setGoogleSubmitting(true);
+    setError("");
+    onClearInitialError();
+    try {
+      const returnTo = isAppPath(window.location.pathname) ? window.location.pathname : undefined;
+      const { url } = await startGoogleAuth({ mode: "login", returnTo });
+      window.location.assign(url);
+    } catch (err) {
+      setError(authErrorMessage(err, "login"));
+      setGoogleSubmitting(false);
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || googleSubmitting) return;
+    onClearInitialError();
     const errors: FieldErrors = {};
     const typed = email.trim();
     if (!typed) errors.email = "Digite seu e-mail.";
@@ -287,7 +389,18 @@ function LoginPanel({
   }
 
   return (
-    <section id="auth-panel-login" className="auth-panel" aria-labelledby="auth-title">
+    <section
+      id="auth-panel-login"
+      className={googleEnabled ? "auth-panel auth-panel-has-google" : "auth-panel"}
+      aria-labelledby="auth-title"
+    >
+      {googleEnabled && (
+        <GoogleAuthBlock
+          busy={googleSubmitting}
+          disabled={submitting}
+          onClick={() => void continueWithGoogle()}
+        />
+      )}
       <form onSubmit={submit} className="auth-form auth-fields" noValidate>
         <EmailField
           id="auth-email"
@@ -336,14 +449,14 @@ function LoginPanel({
             Esqueci minha senha
           </a>
         </div>
-        {error && (
+        {displayError && (
           <div className="form-error" role="alert">
-            {error}
+            {displayError}
           </div>
         )}
         <Button variant="brand" size="brand"
           type="submit"
-          aria-disabled={submitting}
+          aria-disabled={submitting || googleSubmitting}
           aria-busy={submitting}
           className="button button-dark"
         >
@@ -356,6 +469,21 @@ function LoginPanel({
           Criar conta
         </SwitchLink>
       </p>
+      {googleEnabled && (
+        <p className="auth-google-legal">
+          Ao continuar com o Google, você concorda com os{" "}
+          <a href="/termos" target="_blank" rel="noopener">
+            Termos de Uso
+            <span className="sr-only"> (abre em nova aba)</span>
+          </a>{" "}
+          e a{" "}
+          <a href="/privacidade" target="_blank" rel="noopener">
+            Política de Privacidade
+            <span className="sr-only"> (abre em nova aba)</span>
+          </a>
+          .
+        </p>
+      )}
     </section>
   );
 }
@@ -363,10 +491,16 @@ function LoginPanel({
 function RegisterPanel({
   email,
   onEmailChange,
+  googleEnabled,
+  initialError,
+  onClearInitialError,
   onSwitchToLogin,
 }: {
   email: string;
   onEmailChange: (value: string) => void;
+  googleEnabled: boolean;
+  initialError: string;
+  onClearInitialError: () => void;
   onSwitchToLogin: () => void;
 }) {
   const [password, setPassword] = useState("");
@@ -374,12 +508,14 @@ function RegisterPanel({
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [submitting, setSubmitting] = useState(false);
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const [passwordFocused, setPasswordFocused] = useState(false);
   // Consentimento de marketing por e-mail: separado da política e desmarcado por padrão (LGPD).
   const [emailMarketing, setEmailMarketing] = useState(false);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const blurTimer = useRef<number>(undefined);
+  const displayError = error || initialError;
 
   useEffect(() => () => window.clearTimeout(blurTimer.current), []);
 
@@ -399,9 +535,25 @@ function RegisterPanel({
     .filter(Boolean)
     .join(" ");
 
+  async function continueWithGoogle() {
+    if (submitting || googleSubmitting) return;
+    setGoogleSubmitting(true);
+    setError("");
+    onClearInitialError();
+    analytics.capture("signup_submit", { method: "google" });
+    try {
+      const { url } = await startGoogleAuth({ mode: "register", emailMarketing });
+      window.location.assign(url);
+    } catch (err) {
+      setError(authErrorMessage(err, "register"));
+      setGoogleSubmitting(false);
+    }
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || googleSubmitting) return;
+    onClearInitialError();
     const errors: FieldErrors = {};
     const typed = email.trim();
     if (!typed) errors.email = "Digite seu e-mail.";
@@ -431,7 +583,18 @@ function RegisterPanel({
   }
 
   return (
-    <section id="auth-panel-register" className="auth-panel" aria-labelledby="auth-title">
+    <section
+      id="auth-panel-register"
+      className={googleEnabled ? "auth-panel auth-panel-has-google" : "auth-panel"}
+      aria-labelledby="auth-title"
+    >
+      {googleEnabled && (
+        <GoogleAuthBlock
+          busy={googleSubmitting}
+          disabled={submitting}
+          onClick={() => void continueWithGoogle()}
+        />
+      )}
       <form onSubmit={submit} className="auth-form auth-fields" noValidate>
         <EmailField
           id="register-email"
@@ -485,9 +648,9 @@ function RegisterPanel({
             momento.
           </span>
         </label>
-        {error && (
+        {displayError && (
           <div className="form-error" role="alert">
-            {error}
+            {displayError}
           </div>
         )}
         <p className="auth-legal">
@@ -505,7 +668,7 @@ function RegisterPanel({
         </p>
         <Button variant="brand" size="brand"
           type="submit"
-          aria-disabled={submitting}
+          aria-disabled={submitting || googleSubmitting}
           aria-busy={submitting}
           className="button button-dark"
         >

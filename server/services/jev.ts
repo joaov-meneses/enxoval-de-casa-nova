@@ -12,9 +12,7 @@ import { getLogger } from '../logger.ts';
 import { TypeSafeClient } from '@typesafe-ai/sdk';
 import { foldText } from '../../src/catalog/normalize.ts';
 import { sharedGet, sharedIncrement, sharedSet } from '../cache/shared.ts';
-import { CATALOG, matchesWhere } from '../../src/onboarding/catalog.ts';
-import { NORDESTE, traitsOfCity } from '../../src/onboarding/regions.ts';
-import { isCompactHousing, stateInfo } from '../../src/onboarding/plan.ts';
+import { stateInfo } from '../../src/onboarding/plan.ts';
 import type { RoomKey } from '../../src/onboarding/types.ts';
 import { URGENCY_RUBRIC_VERSION, URGENCY_SCALE } from '../../src/planning/purchaseUrgency.ts';
 
@@ -28,8 +26,6 @@ export const JEV_THRESHOLDS = {
   overlap: 0.9,
   /** Redundância tão forte que o aviso sai mesmo sem equivalente claro. */
   redundancyAlone: 0.8,
-  /** Confiança a partir da qual há um favorito claro para o próximo item; abaixo, o app mostra as melhores opções. */
-  recommendation: 0.5,
   /** Abaixo disto a nota de urgência é só uma estimativa: o app guarda e mostra, mas avisa que é incerta. */
   urgency: 0.5
 } as const;
@@ -37,7 +33,6 @@ export const JEV_THRESHOLDS = {
 const NONE = '__nenhum__';
 const MAX_EXISTING_ITEMS = 150;
 const MAX_OVERLAP_OPTIONS = 80;
-const MAX_CANDIDATES = 100;
 const URGENCY_CHUNK = 12;
 /** Itens avaliados por consulta ao app (cada parte de `URGENCY_CHUNK` é uma chamada ao Jev). */
 export const MAX_URGENCY_ITEMS = 60;
@@ -313,121 +308,7 @@ export async function assessItem(input: {
   return { environment, redundancy };
 }
 
-/* --------------------------------------------------------- 2. próximo essencial */
-
-export interface Candidate {
-  name: string;
-  essential: boolean;
-  firstNight: boolean;
-}
-
-export interface NextRecommendation {
-  name: string;
-  essential: boolean;
-  confidence: number;
-  /** Há um favorito claro (confiança no limiar). Se não, o app mostra `options` para a pessoa escolher. */
-  clear: boolean;
-  /** As melhores opções, da mais provável para a menos; a primeira é `name`. */
-  options: { name: string; essential: boolean; probability: number }[];
-}
-
-const MAX_OPTIONS = 3;
-/** Opção com menos que isto de probabilidade não vale mostrar. */
-const MIN_OPTION_PROBABILITY = 0.08;
-
-/**
- * Itens do catálogo para o cômodo que combinam com a casa da pessoa e ainda não estão na lista. Aplica as mesmas
- * regras do funil (casa/apartamento/studio, casal, região), para o Jev nunca sugerir algo que não faz sentido aqui.
- */
-export function candidatesFor(room: RoomKey, existingNames: string[], profile: JevProfile): Candidate[] {
-  const have = new Set(existingNames.map(normalize));
-  const uf = profile.uf ?? 'SP';
-  const place = { uf, city: profile.city, traits: traitsOfCity(profile.city) };
-  const result: Candidate[] = [];
-  const seen = new Set<string>();
-
-  for (const entry of CATALOG) {
-    if (entry.room !== room) continue;
-    const has = (letter: string) => entry.flags.includes(letter);
-    if (
-      (has('K') && profile.housing !== 'casa') ||
-      (has('A') && profile.housing === 'casa') ||
-      (has('X') && isCompactHousing(profile.housing)) ||
-      (has('O') && !isCompactHousing(profile.housing)) ||
-      (has('N') && !NORDESTE.has(uf)) ||
-      (has('R') && uf !== 'RS') ||
-      (has('C') && profile.moment !== 'casal') ||
-      (has('S') && profile.moment === 'casal') ||
-      !matchesWhere(entry.where, place)
-    ) {
-      continue;
-    }
-    const name = entry.name.replace('{cama}', profile.moment === 'casal' ? 'de casal' : 'de solteiro');
-    const key = normalize(name);
-    if (have.has(key) || seen.has(key)) continue;
-    seen.add(key);
-    result.push({ name, essential: has('E') || has('H') || has('F'), firstNight: has('I') });
-  }
-  return result;
-}
-
-export async function recommendNext(input: {
-  environment: string;
-  existing: string[];
-  candidates: Candidate[];
-  profile: JevProfile;
-}): Promise<NextRecommendation | null> {
-  // "Próximo item indispensável": enquanto faltar algum essencial, só eles entram na disputa. Misturar com opcionais
-  // deixa o Jev indeciso entre dezenas de opções parecidas, e o corte em MAX_CANDIDATES nunca deve esconder o que importa.
-  const essentials = input.candidates.filter(candidate => candidate.essential);
-  const candidates = [...(essentials.length > 0 ? essentials : input.candidates)]
-    .sort((a, b) => Number(b.firstNight) - Number(a.firstNight))
-    .slice(0, MAX_CANDIDATES);
-  if (candidates.length === 0) return null;
-
-  const answers = await ask(
-    {
-      ambiente: input.environment,
-      itens_ja_no_ambiente: input.existing.slice(0, MAX_EXISTING_ITEMS),
-      ...profileState(input.profile)
-    },
-    {
-      proximo: {
-        type: 'choice',
-        instructions: 'Qual é o próximo item indispensável que ainda falta comprar para o `ambiente` de quem está montando a casa agora? Considere a moradia, os moradores e o que já está em `itens_ja_no_ambiente`.',
-        criteria: {
-          ...Object.fromEntries(
-            candidates.map(candidate => [
-              candidate.name,
-              `${candidate.essential ? 'Essencial' : 'Opcional'}${candidate.firstNight ? ', usado já na primeira noite' : ''}`
-            ])
-          ),
-          [NONE]: 'Nada indispensável falta neste ambiente'
-        }
-      }
-    }
-  );
-
-  const answer = answers?.proximo;
-  if (!answer?.choice || answer.choice === NONE) return null;
-  const picked = candidates.find(candidate => candidate.name === answer.choice);
-  if (!picked) return null;
-
-  // Sem favorito claro o Jev ainda ordena as opções: melhor mostrar as 3 mais prováveis do que não dizer nada.
-  const confidence = answer.confidence ?? 0;
-  const options = candidates
-    .map(candidate => ({
-      name: candidate.name,
-      essential: candidate.essential,
-      probability: answer.probabilities?.[candidate.name] ?? (candidate.name === picked.name ? 1 : 0)
-    }))
-    .filter(option => option.name === picked.name || option.probability >= MIN_OPTION_PROBABILITY)
-    .sort((a, b) => b.probability - a.probability)
-    .slice(0, MAX_OPTIONS);
-  return { name: picked.name, essential: picked.essential, confidence, clear: confidence >= JEV_THRESHOLDS.recommendation, options };
-}
-
-/* ----------------------------------------------------------- 3. urgência (1 a 5) */
+/* ----------------------------------------------------------- 2. urgência (1 a 5) */
 
 /**
  * Identifica para qual nome e ambiente uma nota de urgência vale. Renomear o item ou movê-lo de ambiente muda a

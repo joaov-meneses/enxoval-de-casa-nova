@@ -16,7 +16,7 @@ App de enxoval de casa nova. React/Vite em `src/`, API e workers em `server/`, t
 
 | Área alterada | Comando |
 | --- | --- |
-| Nino (componente, poses) | `npm run test:nino`; Playwright: `npx playwright test tests/nino.spec.ts tests/nino-motion.spec.ts` |
+| Nino (movimento nas telas públicas) | `npx playwright test tests/nino-motion.spec.ts` |
 | Planejamento e compras | `npm run test:purchase-plan`, `npm run test:room-suggestions`, `npm run test:planning-db` |
 | Rotas do app | `npm run test:app-routes` |
 | Analytics | `npm run test:analytics` |

@@ -19,9 +19,9 @@ export function NoAccessPage({
   return (
     <main className="account-access-page">
       <div className="account-access-brand">
-        <a href="/" className="brand-link">
+        <span className="brand-link">
           <Brand />
-        </a>
+        </span>
       </div>
       <section className="account-access-card" aria-labelledby="no-access-title">
         <span className="account-access-icon">

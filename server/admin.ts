@@ -181,6 +181,12 @@ export function registerAdminRoutes(router: Router) {
         ), ARRAY[]::text[]) AS "ipAddresses",
         (SELECT COUNT(*)::int FROM enxoval_members m WHERE m.user_id = u.id) AS "workspaceCount",
         u.email_verified_at AS "emailVerifiedAt",
+        (u.password_hash IS NOT NULL) AS "hasPassword",
+        COALESCE((
+          SELECT array_agg(ui.provider ORDER BY ui.provider)
+          FROM user_identities ui
+          WHERE ui.user_id = u.id
+        ), ARRAY[]::text[]) AS "authProviders",
         COALESCE((
           SELECT json_agg(json_build_object('deviceId', d.device_id, 'browser', d.ua_browser, 'os', d.ua_os,
             'device', d.ua_device, 'firstSeenAt', d.first_seen_at, 'lastSeenAt', d.last_seen_at) ORDER BY d.last_seen_at DESC)

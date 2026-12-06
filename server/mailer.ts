@@ -256,6 +256,25 @@ Se não reconhece essa alteração, peça um novo link em "Esqueci minha senha" 
   return { to: input.to, subject, text, html };
 }
 
+export function googleLinkedEmail(input: {
+  to: string;
+  name: string;
+  googleEmail: string;
+}): MailMessage {
+  const subject = "Entrada com Google conectada ao seu Casa Mia";
+  const text = `Olá, ${input.name}.
+
+A conta Google (${input.googleEmail}) foi conectada ao seu acesso no Casa Mia. Se foi você, não precisa fazer nada.
+
+Se não reconhece essa conexão, acesse o seu perfil no Casa Mia para desconectar o Google e redefina sua senha em "Esqueci minha senha".`;
+  const html = layout(
+    "Conta Google conectada",
+    `<p style="margin:0 0 16px;line-height:1.6">Olá, ${escapeHtml(input.name)}. A conta Google (<strong>${escapeHtml(input.googleEmail)}</strong>) foi conectada ao seu acesso no Casa Mia. Se foi você, não precisa fazer nada.</p>
+<p style="margin:0;line-height:1.6;font-size:14px;color:#6a5648">Se não reconhece essa conexão, acesse o seu perfil no Casa Mia para desconectar o Google e redefina sua senha em "Esqueci minha senha".</p>`,
+  );
+  return { to: input.to, subject, text, html };
+}
+
 /** Aviso interno de uma nova mensagem da central de ajuda (vai para FEEDBACK_TO_EMAIL). */
 export function feedbackNotificationEmail(input: {
   to: string;

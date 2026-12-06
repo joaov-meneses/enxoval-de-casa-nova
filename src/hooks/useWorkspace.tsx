@@ -14,6 +14,13 @@ type WorkspaceView,
 } from "../appRoute";
 import { SESSION_EXPIRED_EVENT } from "../sessionActivity";
 import { clearSubscriptionStatus } from "../subscriptionStatus";
+import { consumeAuthReturn } from "../analytics/authReturn";
+import {
+  GOOGLE_AUTH_ERROR_MESSAGES,
+  GOOGLE_AUTH_NOTICE_MESSAGES,
+  isGoogleAuthErrorCode,
+  isGoogleAuthNoticeCode,
+} from "../../shared/googleAuth";
 
 import {
 ApiError,
@@ -42,8 +49,7 @@ import { pickNextStep } from "../components/NextStepCard";
 import { type PlanningUpdates } from "../components/PurchasePlan";
 import { type UndoToastMessage } from "../components/UndoToast";
 import { normalizeEnvironmentName } from "../data";
-import { readStoredEnxovalId,storeEnxovalId } from "../enxovais";
-import { useNinoCelebration } from "../hooks/useNinoCelebration";
+import { readStoredEnxovalId, storeEnxovalId, storeSignedInHint } from "../enxovais";
 import {
 DEFAULT_ITEM_STATUS,
 activeItems,
@@ -220,8 +226,6 @@ export function useWorkspace() {
   const [members, setMembers] = useState<EnxovalMember[]>([]);
   const [items, setItems] = useState<EnxovalItem[]>([]);
   const completionOrder = useItemCompletionOrder(items, activeEnxoval?.id);
-  const { celebration: ninoCelebration, celebrate: celebrateWithNino } =
-    useNinoCelebration(activeEnxoval?.id);
   const [categories, setCategories] = useState<EnxovalCategory[]>([]);
   const [activeCategoryId, setActiveCategoryId] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -263,7 +267,9 @@ export function useWorkspace() {
   const [isCreateCategoryOpen, setIsCreateCategoryOpen] = useState(false);
   const [isCreateEnxovalOpen, setIsCreateEnxovalOpen] = useState(false);
   const [isRenameEnxovalOpen, setIsRenameEnxovalOpen] = useState(false);
+  const [enxovalToRename, setEnxovalToRename] = useState<EnxovalSummary | null>(null);
   const [isDeleteEnxovalOpen, setIsDeleteEnxovalOpen] = useState(false);
+  const [enxovalToDelete, setEnxovalToDelete] = useState<EnxovalSummary | null>(null);
   const [isLeaveEnxovalOpen, setIsLeaveEnxovalOpen] = useState(false);
   const [isDiscountsOpen, setIsDiscountsOpen] = useState(false);
   const [discountCategoryId, setDiscountCategoryId] = useState("");
@@ -358,6 +364,8 @@ export function useWorkspace() {
     data: BootstrapData,
     options?: { promptCreateEnxoval?: boolean; route?: AppRoute },
   ) => {
+    consumeAuthReturn(data.user);
+    storeSignedInHint(true);
     setUser(data.user);
     setEnxovais(data.enxovais);
     setActiveEnxoval(data.activeEnxoval);
@@ -429,6 +437,23 @@ export function useWorkspace() {
         parseAppRoute(window.location.pathname)?.enxovalId ??
         readStoredEnxovalId();
       const params = new URLSearchParams(window.location.search);
+      const authNotice = params.get("auth_notice");
+      const authError = params.get("auth_error");
+      if ((authNotice || authError) && isAppPath(window.location.pathname)) {
+        params.delete("auth_notice");
+        params.delete("auth_error");
+        window.history.replaceState(
+          window.history.state,
+          "",
+          `${window.location.pathname}${params.size ? `?${params}` : ""}`,
+        );
+        if (isGoogleAuthNoticeCode(authNotice)) {
+          showToast(GOOGLE_AUTH_NOTICE_MESSAGES[authNotice]);
+        }
+        if (isGoogleAuthErrorCode(authError)) {
+          setError(GOOGLE_AUTH_ERROR_MESSAGES[authError]);
+        }
+      }
       if (params.get("assinatura") === "sucesso") {
         try {
           const confirmed = await syncBilling(
@@ -468,6 +493,7 @@ export function useWorkspace() {
       .catch((err) => {
         if (!isMounted) return;
         if (err instanceof ApiError && err.status === 401) {
+          storeSignedInHint(false);
           setBootstrapError("");
           setUser(null);
           return;
@@ -494,6 +520,7 @@ export function useWorkspace() {
   useEffect(() => {
     const expire = () => {
       clearSubscriptionStatus();
+      storeSignedInHint(false);
       setUser(null);
       setItems([]);
       setCategories([]);
@@ -553,6 +580,15 @@ export function useWorkspace() {
   // URL -> tela, ao voltar/avançar no navegador.
   useEffect(() => {
     const onPopState = async () => {
+      if (user && window.location.pathname === "/") {
+        const activePath = appRoutePath({
+          view: workspaceView,
+          categoryId: activeCategoryId,
+          enxovalId: selectedEnxovalId,
+        });
+        window.history.replaceState(window.history.state, "", activePath);
+        return;
+      }
       const route = parseAppRoute(window.location.pathname);
       if (!route || !user) return;
       const request = ++workspaceRequestRef.current;
@@ -643,6 +679,18 @@ export function useWorkspace() {
     if (!isLoading && needsOnboarding && window.location.pathname !== "/")
       window.location.replace("/comecar");
   }, [isLoading, needsOnboarding]);
+
+  useEffect(() => {
+    if (!isLoading && user && window.location.pathname === "/") {
+      window.location.replace(
+        user.mustChangePassword
+          ? "/change-password"
+          : needsOnboarding
+            ? "/comecar"
+            : "/app",
+      );
+    }
+  }, [isLoading, user, needsOnboarding]);
 
   useEffect(() => {
     if (user?.mustChangePassword) {
@@ -1386,7 +1434,6 @@ export function useWorkspace() {
     id: string,
     updates: Partial<EnxovalItem> & ItemTrackingInput & ItemExtrasInput,
   ) => {
-    const itemBeforeSave = items.find((item) => item.id === id);
     const shouldOptimisticallyUpdate =
       Object.keys(updates).length === 1 &&
       (typeof updates.checked === "boolean" ||
@@ -1452,17 +1499,6 @@ export function useWorkspace() {
         typeof savedItem.quantity !== "number"
       )
         throw new Error(STALE_SERVER_MESSAGE);
-      if (
-        itemBeforeSave &&
-        !isDoneStatus(itemBeforeSave.status) &&
-        isDoneStatus(savedItem.status)
-      ) {
-        celebrateWithNino({
-          itemId: savedItem.id,
-          categoryId: savedItem.categoryId,
-          name: savedItem.name,
-        });
-      }
       setItems((current) =>
         current.map((item) => (item.id === id ? savedItem : item)),
       );
@@ -1482,14 +1518,6 @@ export function useWorkspace() {
   };
 
   /** Data da mudança, lugar e perfil de gasto (só o dono): o servidor valida e devolve o enxoval atualizado. */
-  const applyUrgencyScores = (scores: { id: string; name: string; categoryId: string; urgency: number; confidence: number }[]) => {
-    const byId = new Map(scores.map(score => [score.id, score]));
-    setItems(current => current.map(item => {
-      const score = byId.get(item.id);
-      return score && score.name === item.name && score.categoryId === item.categoryId
-        ? { ...item, aiUrgency: score.urgency, aiUrgencyConfidence: score.confidence } : item;
-    }));
-  };
   const updatePlanning = async (updates: PlanningUpdates) => {
     if (!activeEnxoval) return;
     const updatedEnxoval = await updateEnxovalRequest(
@@ -1706,7 +1734,8 @@ export function useWorkspace() {
 
   const handleRenameEnxoval = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!activeEnxoval) return;
+    const target = enxovalToRename ?? activeEnxoval;
+    if (!target) return;
 
     const name = renameEnxovalName.trim();
     if (!name) return;
@@ -1715,14 +1744,17 @@ export function useWorkspace() {
     setDialogError("");
 
     try {
-      const updatedEnxoval = await updateEnxovalRequest(activeEnxoval.id, name);
-      setActiveEnxoval(updatedEnxoval);
+      const updatedEnxoval = await updateEnxovalRequest(target.id, name);
+      if (updatedEnxoval.id === activeEnxoval?.id) {
+        setActiveEnxoval(updatedEnxoval);
+      }
       setEnxovais((current) =>
         current.map((enxoval) =>
           enxoval.id === updatedEnxoval.id ? updatedEnxoval : enxoval,
         ),
       );
       setRenameEnxovalName("");
+      setEnxovalToRename(null);
       setIsRenameEnxovalOpen(false);
     } catch (err) {
       setDialogError(
@@ -1736,32 +1768,36 @@ export function useWorkspace() {
   };
 
   const handleDeleteEnxoval = async () => {
-    if (!activeEnxoval) return;
+    const target = enxovalToDelete ?? activeEnxoval;
+    if (!target) return;
 
     setIsDialogSubmitting(true);
     setDialogError("");
 
     try {
-      const deletedId = activeEnxoval.id;
+      const deletedId = target.id;
       await deleteEnxovalRequest(deletedId);
 
       const remainingEnxovais = enxovais.filter(
         (enxoval) => enxoval.id !== deletedId,
       );
       setEnxovais(remainingEnxovais);
+      setEnxovalToDelete(null);
       setIsDeleteEnxovalOpen(false);
 
-      const nextEnxoval = remainingEnxovais[0];
-      if (nextEnxoval) {
-        const workspace = await fetchEnxovalRequest(nextEnxoval.id);
-        applyWorkspace(workspace);
-      } else {
-        setActiveEnxoval(null);
-        setSelectedEnxovalId(undefined);
-        setMembers([]);
-        setCategories([]);
-        setItems([]);
-        setActiveCategoryId("");
+      if (deletedId === activeEnxoval?.id) {
+        const nextEnxoval = remainingEnxovais[0];
+        if (nextEnxoval) {
+          const workspace = await fetchEnxovalRequest(nextEnxoval.id);
+          applyWorkspace(workspace);
+        } else {
+          setActiveEnxoval(null);
+          setSelectedEnxovalId(undefined);
+          setMembers([]);
+          setCategories([]);
+          setItems([]);
+          setActiveCategoryId("");
+        }
       }
     } catch (err) {
       setDialogError(
@@ -1909,10 +1945,12 @@ export function useWorkspace() {
     setIsCreateCategoryOpen(true);
   };
 
-  const openRenameEnxoval = () => {
-    if (!activeEnxoval) return;
+  const openRenameEnxoval = (target?: EnxovalSummary) => {
+    const chosen = target ?? activeEnxoval;
+    if (!chosen) return;
     setDialogError("");
-    setRenameEnxovalName(activeEnxoval.name);
+    setEnxovalToRename(chosen);
+    setRenameEnxovalName(chosen.name);
     setIsRenameEnxovalOpen(true);
   };
 
@@ -2014,9 +2052,11 @@ export function useWorkspace() {
     }
   };
 
-  const openDeleteEnxoval = () => {
-    if (!activeEnxoval) return;
+  const openDeleteEnxoval = (target?: EnxovalSummary) => {
+    const chosen = target ?? activeEnxoval;
+    if (!chosen) return;
     setDialogError("");
+    setEnxovalToDelete(chosen);
     setIsDeleteEnxovalOpen(true);
   };
 
@@ -2435,6 +2475,7 @@ export function useWorkspace() {
     clearSubscriptionStatus();
     window.history.replaceState({}, "", "/");
     storeEnxovalId(null);
+    storeSignedInHint(false);
     setUser(null);
     setEnxovais([]);
     setActiveEnxoval(null);
@@ -2507,10 +2548,8 @@ export function useWorkspace() {
     chipsScrollRef,
     categoryBarStyle,
     error,
-    ninoCelebration,
     purchasePlan,
     updatePlanning,
-    applyUrgencyScores,
     updateItem,
     addItem,
     enxovalDiscountCents,
@@ -2622,11 +2661,13 @@ export function useWorkspace() {
     checkedTotalSpentCents,
     isRenameEnxovalOpen,
     setIsRenameEnxovalOpen,
+    enxovalToRename,
     handleRenameEnxoval,
     renameEnxovalName,
     setRenameEnxovalName,
     isDeleteEnxovalOpen,
     setIsDeleteEnxovalOpen,
+    enxovalToDelete,
     handleDeleteEnxoval,
     isLeaveEnxovalOpen,
     setIsLeaveEnxovalOpen,

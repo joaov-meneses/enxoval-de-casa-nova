@@ -13,21 +13,45 @@ import {
 import {
   acceptInvitation,
   checkInvitation,
+  fetchAuthProviders,
   fetchBootstrap,
   login,
   logout,
+  startGoogleAuth,
 } from "../api";
 import { storeEnxovalId } from "../enxovais";
 import type { BootstrapData, InvitationPreview } from "../types";
+import { GOOGLE_AUTH_ERROR_MESSAGES, isGoogleAuthErrorCode } from "../../shared/googleAuth";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, passwordPolicyError } from "../../shared/passwordPolicy";
 import { Brand } from "./Brand";
+import { GoogleIcon } from "./GoogleIcon";
 import { PasswordRules } from "./PasswordRules";
 
 // O token vem no fragmento (#token=...) do link do e-mail. É lido uma vez, no carregamento do módulo,
 // porque o fragmento é apagado da barra de endereço logo depois (ele não deve ficar no histórico).
-const initialToken =
-  new URLSearchParams(window.location.hash.replace(/^#/, "")).get("token") ??
-  "";
+const INVITE_TOKEN_STORAGE = "casamia:pending_invite_token";
+
+function readInitialToken() {
+  const fromHash =
+    new URLSearchParams(window.location.hash.replace(/^#/, "")).get("token") ??
+    "";
+  if (fromHash) return fromHash;
+  try {
+    return sessionStorage.getItem(INVITE_TOKEN_STORAGE) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function consumeInitialInviteError() {
+  const code = new URLSearchParams(window.location.search).get("auth_error");
+  if (!code) return "";
+  return isGoogleAuthErrorCode(code)
+    ? GOOGLE_AUTH_ERROR_MESSAGES[code]
+    : "Não foi possível entrar com o Google agora. Tente novamente.";
+}
+
+const initialToken = readInitialToken();
 
 type Stage = "checking" | "invalid" | "ready";
 
@@ -43,14 +67,19 @@ export function InvitationPage() {
   const [confirmation, setConfirmation] = useState("");
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [error, setError] = useState(consumeInitialInviteError);
 
   useEffect(() => {
     document.title = "Convite para um enxoval | Casa Mia";
-    if (window.location.hash)
+    if (window.location.hash || window.location.search)
       window.history.replaceState({}, "", "/convite");
-    if (!initialToken) return;
     let cancelled = false;
+    fetchAuthProviders().then((providers) => {
+      if (!cancelled) setGoogleEnabled(providers.google);
+    });
+    if (!initialToken) return () => { cancelled = true; };
     Promise.all([
       checkInvitation(initialToken),
       fetchBootstrap()
@@ -61,6 +90,9 @@ export function InvitationPage() {
         if (cancelled) return;
         setPreview(result);
         setSessionEmail(email);
+        if (!result.valid) {
+          try { sessionStorage.removeItem(INVITE_TOKEN_STORAGE); } catch { /* ignore */ }
+        }
         setStage(result.valid ? "ready" : "invalid");
       })
       .catch((err) => {
@@ -78,9 +110,28 @@ export function InvitationPage() {
   }, []);
 
   function finish(data: BootstrapData) {
+    try { sessionStorage.removeItem(INVITE_TOKEN_STORAGE); } catch { /* ignore */ }
     // O app abre direto no enxoval do convite.
     storeEnxovalId(data.activeEnxoval?.id ?? null);
     window.location.assign("/app");
+  }
+
+  async function continueWithGoogle() {
+    if (busy || googleBusy || !initialToken) return;
+    setGoogleBusy(true);
+    setError("");
+    try {
+      try { sessionStorage.setItem(INVITE_TOKEN_STORAGE, initialToken); } catch { /* ignore */ }
+      const { url } = await startGoogleAuth({ mode: "invite", invitationToken: initialToken });
+      window.location.assign(url);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível entrar com o Google agora.",
+      );
+      setGoogleBusy(false);
+    }
   }
 
   async function run(action: () => Promise<BootstrapData>) {
@@ -218,7 +269,36 @@ export function InvitationPage() {
             <p className="account-identity">{invited}</p>
 
             {!accountExists && (
-              <form className="auth-form" onSubmit={createAccount} aria-busy={busy}>
+              <>
+                {googleEnabled && (
+                  <div className="auth-google-block">
+                    <Button
+                      variant="brand"
+                      size="brand"
+                      type="button"
+                      className="auth-google-button"
+                      aria-disabled={busy || googleBusy}
+                      aria-busy={googleBusy}
+                      onClick={() => void continueWithGoogle()}
+                    >
+                      {googleBusy ? (
+                        <>
+                          <LoaderCircle className="animate-spin" size={18} aria-hidden="true" />
+                          Conectando com o Google…
+                        </>
+                      ) : (
+                        <>
+                          <GoogleIcon size={18} />
+                          Continuar com Google
+                        </>
+                      )}
+                    </Button>
+                    <div className="auth-divider" aria-hidden="true">
+                      <span>ou</span>
+                    </div>
+                  </div>
+                )}
+                <form className="auth-form" onSubmit={createAccount} aria-busy={busy}>
                 <Label htmlFor="invite-name">
                   Seu nome
                   <Input
@@ -227,10 +307,10 @@ export function InvitationPage() {
                     autoComplete="name"
                     maxLength={100}
                     required
-                    autoFocus
+                    autoFocus={!googleEnabled}
                     value={name}
                     onChange={(event) => setName(event.target.value)}
-                    disabled={busy}
+                    disabled={busy || googleBusy}
                   />
                 </Label>
                 {passwordInput("invite-password", "Crie uma senha", "new-password")}
@@ -247,7 +327,7 @@ export function InvitationPage() {
                     value={confirmation}
                     onChange={(event) => setConfirmation(event.target.value)}
                     placeholder="Digite novamente"
-                    disabled={busy}
+                    disabled={busy || googleBusy}
                   />
                 </Label>
                 <p className="account-password-hint">
@@ -259,7 +339,7 @@ export function InvitationPage() {
                     {error}
                   </div>
                 )}
-                <Button variant="brand" size="brand" className="button button-dark" type="submit" disabled={busy}>
+                <Button variant="brand" size="brand" className="button button-dark" type="submit" disabled={busy || googleBusy}>
                   {busy ? (
                     <LoaderCircle className="animate-spin" size={18} />
                   ) : (
@@ -269,6 +349,7 @@ export function InvitationPage() {
                   )}
                 </Button>
               </form>
+              </>
             )}
 
             {accountExists && sameAccount && (
@@ -312,7 +393,36 @@ export function InvitationPage() {
             )}
 
             {accountExists && sessionEmail === null && (
-              <form className="auth-form" onSubmit={signInAndAccept} aria-busy={busy}>
+              <>
+                {googleEnabled && (
+                  <div className="auth-google-block">
+                    <Button
+                      variant="brand"
+                      size="brand"
+                      type="button"
+                      className="auth-google-button"
+                      aria-disabled={busy || googleBusy}
+                      aria-busy={googleBusy}
+                      onClick={() => void continueWithGoogle()}
+                    >
+                      {googleBusy ? (
+                        <>
+                          <LoaderCircle className="animate-spin" size={18} aria-hidden="true" />
+                          Conectando com o Google…
+                        </>
+                      ) : (
+                        <>
+                          <GoogleIcon size={18} />
+                          Entrar com Google e aceitar
+                        </>
+                      )}
+                    </Button>
+                    <div className="auth-divider" aria-hidden="true">
+                      <span>ou</span>
+                    </div>
+                  </div>
+                )}
+                <form className="auth-form" onSubmit={signInAndAccept} aria-busy={busy}>
                 <p className="account-password-hint">
                   Você já tem conta no Casa Mia. Entre com a sua senha para
                   aceitar. Seu enxoval e este ficam separados e você troca entre
@@ -324,7 +434,7 @@ export function InvitationPage() {
                     {error}
                   </div>
                 )}
-                <Button variant="brand" size="brand" className="button button-dark" type="submit" disabled={busy}>
+                <Button variant="brand" size="brand" className="button button-dark" type="submit" disabled={busy || googleBusy}>
                   {busy ? (
                     <LoaderCircle className="animate-spin" size={18} />
                   ) : (
@@ -334,6 +444,7 @@ export function InvitationPage() {
                   )}
                 </Button>
               </form>
+              </>
             )}
           </>
         )}

@@ -14,9 +14,18 @@ test('Pix static payload matches the BCB reference CRC, including 6304', () => {
 test('Pix validates each key type and normalizes receiver fields without truncation', () => {
   const base = { receiverName: 'Ana do Chá', city: 'São Paulo' };
   assert.deepEqual(parseHousewarmingPix({ ...base, keyType: 'phone', key: '+55 (11) 99999-8888' }), { receiverName: 'ANA DO CHA', city: 'SAO PAULO', keyType: 'phone', key: '+5511999998888' });
+  assert.equal(parseHousewarmingPix({ ...base, keyType: 'phone', key: '(11) 99999-8888' }).key, '+5511999998888');
+  assert.equal(parseHousewarmingPix({ ...base, keyType: 'phone', key: '11999998888' }).key, '+5511999998888');
+  assert.equal(parseHousewarmingPix({ ...base, keyType: 'cnpj', key: '11.222.333/0001-81' }).key, '11222333000181');
+  assert.equal(parseHousewarmingPix({ ...base, keyType: 'cnpj', key: '12.abc.345/01de-35' }).key, '12ABC34501DE35');
   assert.equal(parseHousewarmingPix({ ...base, keyType: 'email', key: 'ANA@example.com' }).key, 'ana@example.com');
   assert.equal(parseHousewarmingPix({ ...base, keyType: 'cpf', key: '529.982.247-25' }).key, '52998224725');
-  for (const [keyType, key] of [['cpf', '111.111.111-11'], ['cpf', '52998224726'], ['phone', '11999998888'], ['random', 'wrong'], ['email', 'not-an-email'], ['other', '123']]) {
+  assert.deepEqual(parseHousewarmingPix({ ...base, key: '11999998888' }), { receiverName: 'ANA DO CHA', city: 'SAO PAULO', keyType: 'phone', key: '+5511999998888' });
+  assert.equal(parseHousewarmingPix({ ...base, key: '12.abc.345/01de-35' }).keyType, 'cnpj');
+  assert.equal(parseHousewarmingPix({ ...base, key: '529.982.247-25' }).keyType, 'cpf');
+  assert.equal(parseHousewarmingPix({ ...base, key: 'ana@example.com' }).keyType, 'email');
+  assert.equal(parseHousewarmingPix({ ...base, key: '123e4567-e12b-12d1-a456-426655440000' }).keyType, 'random');
+  for (const [keyType, key] of [['cpf', '111.111.111-11'], ['cpf', '52998224726'], ['cnpj', '00000000000000'], ['cnpj', '12.ABC.345/01DE-36'], ['phone', '999998888'], ['random', 'wrong'], ['email', 'not-an-email'], ['other', '123']]) {
     assert.throws(() => parseHousewarmingPix({ ...base, keyType, key }), { status: 400 });
   }
   assert.throws(() => parseHousewarmingPix({ ...base, keyType: 'email', key: 'a@example.com', receiverName: 'a'.repeat(26) }), { status: 400 });
@@ -28,7 +37,9 @@ test('publishing requires explicit item selection or Pix and validates calendar 
   assert.throws(() => parseHousewarmingSettings({ ...settings, isPublic: true }), { status: 400 });
   const itemId = randomUUID();
   assert.equal(parseHousewarmingSettings({ ...settings, isPublic: true, itemIds: [itemId], eventDate: '2028-02-29' }).eventDate, '2028-02-29');
-  for (const patch of [{ slug: '../admin' }, { slug: 'lar da ana' }, { eventDate: '2027-02-29' }, { eventDate: '2026-04-31' }, { itemIds: [itemId, itemId] }, { itemIds: ['wrong'] }, { pix: {} }, { isPublic: 'true' }]) {
+  assert.equal(parseHousewarmingSettings({ ...settings, slug: 'Matheus & Ana' }).slug, 'matheus-e-ana');
+  assert.equal(parseHousewarmingSettings({ ...settings, slug: 'lar da ana' }).slug, 'lar-da-ana');
+  for (const patch of [{ slug: '../admin' }, { slug: 'a' }, { slug: '!!!' }, { eventDate: '2027-02-29' }, { eventDate: '2026-04-31' }, { itemIds: [itemId, itemId] }, { itemIds: ['wrong'] }, { pix: {} }, { isPublic: 'true' }]) {
     assert.throws(() => parseHousewarmingSettings({ ...settings, ...patch }), { status: 400 });
   }
 });
@@ -39,6 +50,8 @@ test('housewarming navigation is stable and guest slugs stay out of analytics an
   assert.deepEqual(parseAppRoute('/app/cha'), { view: 'housewarming', categoryId: '' });
   assert.equal(appRouteTemplate('/app/home-id/cha'), '/app/:enxoval/cha');
   assert.equal(safeRoute('/cha/lar-da-ana'), '/cha/:slug');
+  assert.equal(safeRoute('/cha/a1b2c3d4/matheus-e-ana'), '/cha/:slug');
   assert.equal(isPrivatePath('/cha/lar-da-ana'), true);
-  assert.match(renderPageHtml('<html><head></head></html>', '/cha/lar-da-ana', null), /noindex, nofollow/);
+  assert.equal(isPrivatePath('/cha/a1b2c3d4/matheus-e-ana'), true);
+  assert.match(renderPageHtml('<html><head></head></html>', '/cha/a1b2c3d4/matheus-e-ana', null), /noindex, nofollow/);
 });

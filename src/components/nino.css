@@ -16,10 +16,6 @@
   .nino[data-animated="true"][data-pose="happy"] {
     animation: nino-happy 1400ms cubic-bezier(0.36, 0, 0.22, 1);
   }
-
-  .nino[data-animated="true"][data-pose="celebrate"] {
-    animation: nino-celebrate 1800ms cubic-bezier(0.36, 0, 0.22, 1);
-  }
 }
 
 /* Boas-vindas: balanço de um lado para o outro, diminuindo até parar. */
@@ -49,15 +45,4 @@
   45% { translate: 0 0; rotate: 0deg; scale: 1.025 0.975; }
   64% { translate: 0 -3%; rotate: -2deg; scale: 0.99 1.015; }
   80% { translate: 0 0; rotate: 1deg; scale: 1.015 0.985; }
-}
-
-/* Conquista: prepara o salto, sobe com energia e comemora ao pousar. */
-@keyframes nino-celebrate {
-  0%, 100% { translate: 0 0; rotate: 0deg; scale: 1 1; }
-  12% { translate: 0 1.5%; rotate: -3deg; scale: 1.04 0.95; }
-  30% { translate: 0 -9%; rotate: -6deg; scale: 0.97 1.04; }
-  43% { translate: 0 -7%; rotate: 5deg; scale: 0.98 1.025; }
-  56% { translate: 0 0; rotate: 2deg; scale: 1.04 0.96; }
-  70% { translate: 0 -3%; rotate: -3deg; scale: 0.99 1.02; }
-  84% { translate: 0 0; rotate: 1.5deg; scale: 1.015 0.985; }
 }

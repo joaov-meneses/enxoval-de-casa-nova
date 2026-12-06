@@ -75,8 +75,10 @@ Todas estão documentadas em [.env.example](.env.example). As principais:
 | `PORT` | Porta do servidor (padrão 3000) |
 | `COOKIE_SECURE` | Cookies seguros; em produção ficam ligados por padrão |
 | `ADMIN_LOGIN` / `ADMIN_PASSWORD` | Habilitam o `/admin` (senha com 12 caracteres ou mais) |
-| `APP_URL` | Endereço público do app, usado nos links dos e-mails |
+| `APP_URL` | Endereço público do app, usado nos links dos e-mails e no fallback de OAuth |
 | `RESEND_API_KEY` / `MAIL_FROM` | Envio de e-mails (convites e recuperação de senha) pelo [Resend](https://resend.com) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Habilitam a entrada opcional com Google (somente servidor) |
+| `GOOGLE_REDIRECT_URI` | Callback OAuth explícito (opcional; padrão usa `APP_URL` ou `http://localhost:PORT`) |
 
 ## Compartilhamento: convidados e donos
 
@@ -99,6 +101,15 @@ Na tela de login, **Esqueci minha senha** leva a `/esqueci-senha`. A pessoa info
 - **Envio:** pelo Resend, via API HTTP, com `RESEND_API_KEY` e `MAIL_FROM` no servidor. Sem essas variáveis, em desenvolvimento o e-mail aparece no console do servidor; em produção nada é enviado e o log traz um aviso (o link é um segredo e não vai para os logs). O remetente de teste `onboarding@resend.dev` só entrega para o e-mail dono da conta Resend; para enviar a qualquer pessoa, verifique um domínio no Resend e use um remetente desse domínio.
 - **`APP_URL`:** endereço público do app (por exemplo, `https://casamia.up.railway.app`), usado para montar o link. É obrigatório em produção e nunca é lido do cabeçalho `Host`, para ninguém conseguir fazer o servidor enviar um link para outro domínio.
 - **Railway:** configure `APP_URL`, `RESEND_API_KEY` e `MAIL_FROM` como variáveis do serviço. A chave nunca deve ser commitada.
+
+## Autenticação com Google
+
+O app oferece entrada, cadastro, aceite de convite e vínculo pelo perfil usando Google (OAuth 2.0 + OIDC Authorization Code com PKCE `S256`), sempre orquestrado pelo backend sem expor segredos no cliente:
+
+- **Quando aparece:** o endpoint público `GET /api/auth/providers` devolve `{ google: true }` apenas quando `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` estão definidos no servidor; caso contrário, os botões do Google ficam ocultos e as demais rotas continuam normais.
+- **Rotas de fluxo:** `POST /api/auth/google/start` gera `state`, `nonce`, `code_verifier` (PKCE) e grava o cookie HttpOnly `casamia_oauth_state` vinculado ao estado em `oauth_states`; `GET /api/auth/google/callback` troca o código pelo ID token, valida a assinatura RS256 via JWKS do Google e conclui o login/cadastro/vínculo/convite.
+- **Contas existentes e segurança:** se já existe conta verificada com o mesmo e-mail, o Google é conectado automaticamente com envio de e-mail de alerta; se a conta pré-existente não teve o e-mail verificado, senha, sessões e tokens antigos são invalidados antes do vínculo (proteção contra *pre-account takeover*). Quem entra apenas pelo Google nasce com `password_hash = NULL` e `email_verified_at` preenchido; no modal **Meu perfil**, criar uma senha por e-mail continua disponível e desconectar o Google (`DELETE /api/profile/identities/google`) exige senha definida (`409 PASSWORD_REQUIRED_TO_UNLINK`).
+- **Desenvolvimento local (`npm run dev` e `npm run dev:portless`):** o Google Cloud Console recusa domínios `.localhost` (como `*.casamia.localhost`) como URI de redirecionamento ou origem JavaScript autorizada, exigindo `GOOGLE_REDIRECT_URI=http://localhost:3000/api/auth/google/callback`. Quando o servidor sobe fora de produção em outra porta ou via `portless` (`http://casamia.localhost`, `http://<branch>.casamia.localhost`), o backend abre automaticamente um *relay* loopback em `localhost:3000` (apenas em desenvolvimento) e redireciona `/api/auth/google/callback` para a worktree que iniciou o fluxo usando `oauth_states.dev_callback_origin` sem consumir o estado nem o cookie.
 
 ## Administração de usuários
 

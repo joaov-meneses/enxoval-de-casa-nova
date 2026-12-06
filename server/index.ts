@@ -11,7 +11,8 @@ import express from "express";
 import { createServer as createViteServer } from "vite";
 import { migrateDatabase } from "./migrations.ts";
 import { registerBillingWebhook } from "./billing.ts";
-import { registerApiRoutes } from "./routes.ts";
+import { registerApiRoutes, registerAuthenticatedHomeRedirect } from "./routes.ts";
+import { startDevGoogleCallbackRelay } from "./googleAuth.ts";
 import { startPriceTrackerScheduler } from "./workers/priceTrackerWorker.ts";
 import { startCatalogScheduler } from "./workers/catalogWorker.ts";
 import { startCatalogMarketScheduler } from './workers/catalogMarketWorker.ts';
@@ -61,8 +62,12 @@ startUserIpRetention();
 startFiscalInvoiceWorker();
 startWarrantyReminders();
 startJobWatchdog();
+// Evita que sessão autenticada abra ou volte para a página inicial pública (/), inclusive em dev.
+registerAuthenticatedHomeRedirect(app);
 // robots.txt, sitemap.xml e X-Robots-Tag das páginas privadas, antes dos arquivos estáticos.
 registerSeoRoutes(app);
+
+let stopDevGoogleRelay: () => Promise<void> = async () => {};
 
 if (isProduction) {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -74,6 +79,7 @@ if (isProduction) {
     res.type("html").send(renderPageHtml(indexHtml, req.path));
   });
 } else {
+  stopDevGoogleRelay = startDevGoogleCallbackRelay(port);
   const vite = await createViteServer({
     appType: "spa",
     server: {
@@ -121,7 +127,12 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     deadline.unref();
     httpServer.close(() => {
       clearTimeout(deadline);
-      void Promise.allSettled([stopPosthogLogs(), stopErrorTracking(), stopProductAnalytics()]).finally(() => process.exit(0));
+      void Promise.allSettled([
+        stopDevGoogleRelay(),
+        stopPosthogLogs(),
+        stopErrorTracking(),
+        stopProductAnalytics(),
+      ]).finally(() => process.exit(0));
     });
   });
 }

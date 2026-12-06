@@ -27,7 +27,6 @@ app.post('/__test/reset', (_req, res) => { reset(); res.json({}); });
 app.get('/__test/state', (_req, res) => res.json({ items, patches }));
 app.get('/api/bootstrap', (_req, res) => res.json({ user, activeEnxoval: home, enxovais: [home], categories, items, members: [] }));
 app.get('/api/billing/status', (_req, res) => res.json({ available: true, plan: 'monthly', status: 'active', accessAllowed: true, isOwner: true, trialUsed: true }));
-app.get('/api/ai/status', (_req, res) => res.json({ enabled: false }));
 app.get('/api/enxovais/:id/housewarming/events', (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
   res.flushHeaders(); res.write(': ready\n\n');

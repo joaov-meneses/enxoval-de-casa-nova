@@ -22,8 +22,6 @@ import type {
   ItemPriceHistory,
   ItemStatus,
   ItemTrackingInput,
-  ItemUrgencyResult,
-  NextItemRecommendation,
   ScrapedProductPreview,
 } from "./types";
 import type { HousewarmingManagement, HousewarmingSettings, HousewarmingEntry, PublicHousewarming } from './housewarming';
@@ -41,6 +39,7 @@ import {
   type LimitCode,
   type PaidPlanOffer,
 } from "./plans";
+import type { GoogleAuthMode } from "../shared/googleAuth";
 
 export type PaidPlanId = PaidPlanOffer["id"];
 
@@ -343,7 +342,19 @@ export function completeOnboarding(name: string, plan: PlanPayload, profile: Ans
     method: "POST", body: JSON.stringify({ name, plan, profile, userName }),
   });
 }
-export interface ProfileData { id: string; name: string; email: string; avatarUrl: string | null; createdAt: string; }
+export interface ProfileData {
+  id: string;
+  name: string;
+  email: string;
+  avatarUrl: string | null;
+  createdAt: string;
+  hasPassword?: boolean;
+  google?: {
+    available: boolean;
+    connected: boolean;
+    email: string | null;
+  };
+}
 export const fetchProfile = () => request<ProfileData>('/api/profile');
 export const fetchMarketingPreference = () => request<{ subscribed: boolean }>('/api/profile/marketing');
 export const updateMarketingPreference = (subscribed: boolean) =>
@@ -710,9 +721,6 @@ export const completeAdminCatalogItem = (id: string) =>
 export const deleteAdminCatalogAlias = (key: string) =>
   request<void>(`/api/admin/catalog/aliases/${encodeURIComponent(key)}`, { method: "DELETE" });
 
-/** O servidor tem a chave do Jev? Sem ela, o Nino acompanha o progresso sem oferecer consultas. */
-export const fetchAiStatus = () => request<{ enabled: boolean }>("/api/ai/status");
-
 /** Ambiente provável e aviso de compra redundante para um item que ainda está sendo preenchido. */
 export const assessItemDraft = (
   input: { enxovalId: string; name: string; classify: boolean },
@@ -722,19 +730,6 @@ export const assessItemDraft = (
     method: "POST",
     body: JSON.stringify(input),
     signal,
-  });
-
-export const recommendNextItem = (enxovalId: string, categoryId: string) =>
-  request<NextItemRecommendation>("/api/ai/recommend", {
-    method: "POST",
-    body: JSON.stringify({ enxovalId, categoryId }),
-  });
-
-/** Urgência dos itens pendentes de um ambiente. O servidor só consulta o Jev para itens que ainda não têm nota guardada. */
-export const prioritizeEnvironment = (enxovalId: string, categoryId: string) =>
-  request<ItemUrgencyResult>("/api/ai/prioritize", {
-    method: "POST",
-    body: JSON.stringify({ enxovalId, categoryId }),
   });
 
 export function deleteItem(id: string) {
@@ -850,4 +845,36 @@ export function syncBilling(sessionId?: string, prepareWorkspace = false) {
 
 export function cancelSubscription() {
   return request<{ canceled: boolean }>("/api/billing/cancel", { method: "POST" });
+}
+
+export async function fetchAuthProviders(): Promise<{ google: boolean }> {
+  try {
+    const response = await fetch("/api/auth/providers", { credentials: "same-origin" });
+    if (!response.ok) return { google: false };
+    const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+    if (!contentType.includes("application/json")) return { google: false };
+    const data = (await response.json()) as { google?: unknown };
+    return { google: data?.google === true };
+  } catch {
+    return { google: false };
+  }
+}
+
+export function startGoogleAuth(options: {
+  mode: GoogleAuthMode;
+  emailMarketing?: boolean;
+  returnTo?: string;
+  invitationToken?: string;
+}) {
+  return request<{ url: string }>("/api/auth/google/start", {
+    method: "POST",
+    body: JSON.stringify({
+      ...options,
+      ...(options.mode !== "link" ? { acquisition: acquisitionPayload() } : {}),
+    }),
+  });
+}
+
+export function disconnectGoogleAccount() {
+  return request<ProfileData>("/api/profile/identities/google", { method: "DELETE" });
 }

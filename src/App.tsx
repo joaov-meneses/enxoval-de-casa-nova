@@ -118,9 +118,7 @@ export default function App() {
     chipsScrollRef,
     categoryBarStyle,
     error,
-    ninoCelebration,
     updatePlanning,
-    applyUrgencyScores,
     updateItem,
     addItem,
     enxovalDiscountCents,
@@ -177,8 +175,12 @@ export default function App() {
       />
     );
 
-  if (window.location.pathname === "/")
-    return <LandingPage signedIn={Boolean(user)} authLoading={isLoading} />;
+  if (window.location.pathname === "/") {
+    if (!isLoading && !user) {
+      return <LandingPage signedIn={false} authLoading={false} />;
+    }
+    return null;
+  }
 
   // Modo loja sem conexão: abre o retrato salvo no aparelho em vez da tela de erro.
   if (bootstrapError && parseAppRoute(window.location.pathname)?.view === "store") {
@@ -258,7 +260,16 @@ export default function App() {
             {/* Barra fixa e com rolagem própria: sem layoutRoot/layoutScroll, o motion lê a rolagem da página
             como deslocamento dos ambientes e os anima "para baixo e de volta" ao trocar de ambiente. */}
             <motion.aside layoutRoot layoutScroll className="workspace-sidebar">
-              <a href="/" className="brand-link">
+              <a
+                href="/app"
+                className="brand-link"
+                onClick={(event) => {
+                  event.preventDefault();
+                  setWorkspaceView("list");
+                  setActiveCategoryId("");
+                  setSearchQuery("");
+                }}
+              >
                 <Brand />
               </a>
               <nav
@@ -521,7 +532,7 @@ export default function App() {
                       size="brand"
                       className="title-edit-button"
                       aria-label="Editar nome do enxoval"
-                      onClick={openRenameEnxoval}
+                      onClick={() => openRenameEnxoval()}
                     >
                       <Pencil size={15} />
                     </Button>
@@ -601,7 +612,7 @@ export default function App() {
                             size="brand"
                             type="button"
                             className="desktop-menu-item desktop-menu-item-danger"
-                            onClick={openDeleteEnxoval}
+                            onClick={() => openDeleteEnxoval()}
                           >
                             <Trash2 size={16} /> Excluir enxoval
                           </Button>
@@ -656,7 +667,16 @@ export default function App() {
               </div>
             </div>
             <div className="mobile-app-brand">
-              <a href="/" className="brand-link">
+              <a
+                href="/app"
+                className="brand-link"
+                onClick={(event) => {
+                  event.preventDefault();
+                  setWorkspaceView("list");
+                  setActiveCategoryId("");
+                  setSearchQuery("");
+                }}
+              >
                 <Brand />
               </a>
             </div>
@@ -683,16 +703,39 @@ export default function App() {
                     <h1 style={titleStyle}>
                       {activeEnxoval?.name ?? "Meu enxoval"}
                     </h1>
-                    {activeEnxoval?.role === "owner" && (
-                      <Button
-                        variant="brand"
-                        size="brand"
-                        className="title-edit-button"
-                        aria-label="Editar nome do enxoval"
-                        onClick={openRenameEnxoval}
-                      >
-                        <Pencil size={17} />
-                      </Button>
+                    {(activeEnxoval?.role === "owner" || user.isGuest !== true) && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="brand"
+                            size="brand"
+                            className="title-edit-button"
+                            aria-label="Opções do enxoval"
+                          >
+                            <Pencil size={17} />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="center" collisionPadding={12} className="w-52">
+                          {activeEnxoval?.role === "owner" && (
+                            <DropdownMenuItem onSelect={() => openRenameEnxoval()}>
+                              <Pencil size={15} aria-hidden="true" /> Alterar nome
+                            </DropdownMenuItem>
+                          )}
+                          {user.isGuest !== true && (
+                            <DropdownMenuItem onSelect={openCreateEnxoval}>
+                              <Plus size={15} aria-hidden="true" /> Criar novo enxoval
+                            </DropdownMenuItem>
+                          )}
+                          {activeEnxoval?.role === "owner" && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem variant="destructive" onSelect={() => openDeleteEnxoval()}>
+                                <Trash2 size={15} aria-hidden="true" /> Excluir enxoval atual
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     )}
                   </div>
                   {/* Quem divide a lista, dito pelo nome (antes era um rótulo em caixa-alta acima do título). */}
@@ -780,15 +823,12 @@ export default function App() {
                 {hasEnxoval && workspaceView === "plan" && (
                   <PlanRoute
                     key={activeEnxoval!.id}
-                    ninoCelebration={ninoCelebration}
                     enxoval={activeEnxoval!}
                     items={items}
                     categories={categories}
                     canEdit={isOwner}
                     onUpdateEnxoval={updatePlanning}
-                    onUrgencyScores={applyUrgencyScores}
                     onUpdateItem={(id, updates) => updateItem(id, updates)}
-                    onMoveItem={(id, categoryId) => updateItem(id, { categoryId })}
                     onAddItem={(name, categoryId, categoryName) =>
                       addItem(name, categoryId, categoryName)
                     }

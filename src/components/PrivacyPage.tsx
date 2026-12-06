@@ -29,8 +29,9 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
     body: (
       <ul>
         <li>
-          <strong>Conta:</strong> nome, e-mail e senha. A senha não é guardada em
-          texto: só uma versão protegida (hash).
+          <strong>Conta:</strong> nome, e-mail e senha (guardada apenas como
+          hash), ou, se você escolher entrar com o Google, o identificador da sua
+          conta Google, nome e e-mail confirmados por lá.
         </li>
         <li>
           <strong>Atendimento:</strong> nome e e-mail da conta, texto e protocolo
@@ -223,6 +224,13 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
           Os serviços que sustentam o aplicativo (hospedagem e banco de dados)
           armazenam os dados em nosso nome. As fontes de texto são carregadas do
           Google Fonts, que recebe o endereço IP do seu navegador ao entregá-las.
+        </p>
+        <p>
+          Se você optar por entrar ou conectar sua conta usando o Google,
+          redirecionamos o navegador para o Google (OAuth 2.0 / OpenID Connect)
+          somente após o seu clique, solicitando apenas a identificação básica da
+          conta (<code>openid</code>, nome e e-mail verificados) para autenticar
+          o seu acesso.
         </p>
         <p>
           Quando a ajuda do Nino está ativa, enviamos à TypeSafe AI (que opera o modelo

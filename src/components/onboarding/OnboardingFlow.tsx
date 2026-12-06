@@ -71,6 +71,8 @@ import {
 } from "@/src/components/icons";
 import { Brand } from "../Brand";
 import { ApiError, completeOnboarding, fetchBootstrap } from "../../api";
+import { consumeAuthReturn } from "../../analytics/authReturn";
+import { storeSignedInHint } from "../../enxovais";
 import { track, trackOnboardingComplete } from "../../onboarding/analytics";
 import { onboardingMetrics } from "../../onboarding/metrics";
 import { journeyFor, updateJourney } from "../../onboarding/journey";
@@ -352,6 +354,8 @@ function OnboardingContent() {
     fetchBootstrap()
       .then((data) => {
         if (!active) return;
+        storeSignedInHint(true);
+        consumeAuthReturn(data.user);
         // E-mail ainda sem confirmação: o app mostra a tela de confirmação antes do funil.
         if (data.user.emailVerified === false || data.enxovais.length > 0 || data.user.onboardingCompleted || data.user.trialUsed) {
           window.location.replace("/app");
@@ -371,6 +375,7 @@ function OnboardingContent() {
       .catch((error: unknown) => {
         if (!active) return;
         if (error instanceof ApiError && error.status === 401) {
+          storeSignedInHint(false);
           window.location.replace("/cadastro");
           return;
         }
@@ -984,18 +989,16 @@ function OnboardingContent() {
   return (
     <div className="ob" data-step={step} data-reviewing={reviewing}>
       <div className="ob-desktop-header">
-        <a href="/" className="brand-link">
+        <span className="brand-link">
           <Brand />
-        </a>
+        </span>
         <span><Sparkles size={16} aria-hidden="true" /> Seu lar, do seu jeito</span>
       </div>
 
       <div className="ob-col">
         <header className="ob-top">
           {step === "welcome" ? (
-            <a className="ob-back" href="/" aria-label="Voltar ao início">
-              <ArrowLeft size={20} />
-            </a>
+            <span className="ob-back" aria-hidden="true" style={{ visibility: "hidden", pointerEvents: "none" }} />
           ) : (
             <Button variant="brand" size="brand"
               type="button"

@@ -48,8 +48,6 @@ import { weekOptions } from "../planning/weekOptions";
 import { citiesOfState, cityById, TRAIT_COPY } from "../onboarding/regions";
 import { STATES, stateInfo } from "../onboarding/plan";
 import { ITEM_STATUS_META, netPriceCents } from "../itemStatus";
-import { NinoAssistant } from "./NinoAssistant";
-import type { NinoCelebration } from "../nino";
 import { Select, type SelectOption } from "./Select";
 import { InstallmentsPlan } from "./InstallmentsPlan";
 
@@ -62,7 +60,6 @@ export interface PlanningUpdates {
 }
 
 interface PurchasePlanViewProps {
-  ninoCelebration?: NinoCelebration | null;
   enxoval: EnxovalSummary;
   items: EnxovalItem[];
   categories: EnxovalCategory[];
@@ -70,8 +67,6 @@ interface PurchasePlanViewProps {
   canEdit: boolean;
   onUpdateEnxoval: (updates: PlanningUpdates) => Promise<void>;
   onUpdateItem: (id: string, updates: TimingUpdates) => Promise<void>;
-  onMoveItem: (id: string, categoryId: string) => Promise<void>;
-  onUrgencyScores?: (scores: { id: string; name: string; categoryId: string; urgency: number; confidence: number }[]) => void;
   onAddItem: (
     name: string,
     categoryId?: string,
@@ -476,15 +471,12 @@ function PeriodCard({
 }
 
 export function PurchasePlanView({
-  ninoCelebration,
-  onUrgencyScores,
   enxoval,
   items,
   categories,
   canEdit,
   onUpdateEnxoval,
   onUpdateItem,
-  onMoveItem,
   onAddItem,
 }: PurchasePlanViewProps) {
   const [error, setError] = useState("");
@@ -780,18 +772,6 @@ export function PurchasePlanView({
         onSaveBudget={(cents) => onUpdateEnxoval({ monthlyBudgetCents: cents })}
       />
 
-      <NinoAssistant
-        celebration={ninoCelebration}
-        plan={plan}
-        moveDate={enxoval.moveDate}
-        onUrgencyScores={onUrgencyScores}
-        enxovalId={enxoval.id}
-        categories={categories}
-        items={items}
-        onAddItem={onAddItem}
-        onMoveItem={onMoveItem}
-      />
-
       {populated.length === 0 ? (
         <p className="pp-empty">
           Quando houver itens no enxoval, eles aparecem aqui, organizados por período.
@@ -872,7 +852,7 @@ export function PurchasePlanView({
         <ul>
           <li>
             <b>Necessidade:</b> usamos o catálogo e, quando disponível e com confiança suficiente,
-            a avaliação do Nino. O calendário e o Nino mostram a mesma semana.
+            a avaliação automática de urgência do item.
           </li>
           <li>
             <b>Antecedência:</b> descontamos da data de uso o tempo de pesquisa,

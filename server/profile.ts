@@ -1,5 +1,6 @@
 import express, { type Request, type Router } from "express";
-import { getPool } from "./database.ts";
+import { getPool, withTransaction } from "./database.ts";
+import { googleOAuthConfig } from "./googleAuth.ts";
 import { asyncHandler, HttpError, rateLimit } from "./security.ts";
 import { processImage } from "./services/imageProcessing.ts";
 import { MAX_IMAGE_UPLOAD_BYTES } from "../src/imageUploadLimits.ts";
@@ -13,8 +14,15 @@ async function profileOf(userId: string) {
     email: string;
     avatar_version: string | null;
     created_at: Date;
+    has_password: boolean;
+    google_email: string | null;
   }>(
-    "SELECT id, name, email, avatar_version, created_at FROM users WHERE id = $1",
+    `SELECT u.id, u.name, u.email, u.avatar_version, u.created_at,
+       (u.password_hash IS NOT NULL) AS has_password,
+       ui.email AS google_email
+     FROM users u
+     LEFT JOIN user_identities ui ON ui.user_id = u.id AND ui.provider = 'google'
+     WHERE u.id = $1`,
     [userId],
   );
   const row = result.rows[0];
@@ -27,6 +35,12 @@ async function profileOf(userId: string) {
       ? `/api/profile/avatar?v=${row.avatar_version}`
       : null,
     createdAt: row.created_at.toISOString(),
+    hasPassword: Boolean(row.has_password),
+    google: {
+      available: Boolean(googleOAuthConfig()),
+      connected: Boolean(row.google_email),
+      email: row.google_email ?? null,
+    },
   };
 }
 
@@ -163,6 +177,34 @@ export function registerProfileRoutes(
         "X-Content-Type-Options": "nosniff",
       });
       res.send(row.avatar_data);
+    }),
+  );
+  router.delete(
+    "/profile/identities/google",
+    asyncHandler(async (req, res) => {
+      const user = await requireUser(req);
+      await withTransaction(async (client) => {
+        const account = await client.query<{ password_hash: string | null }>(
+          "SELECT password_hash FROM users WHERE id = $1 FOR UPDATE",
+          [user.id],
+        );
+        if (!account.rows[0]) throw new HttpError(401, "Faça login para continuar.");
+        if (!account.rows[0].password_hash) {
+          throw new HttpError(
+            409,
+            "Crie uma senha antes de desconectar o Google, para não perder o acesso à sua conta.",
+            "PASSWORD_REQUIRED_TO_UNLINK",
+          );
+        }
+        const removed = await client.query(
+          "DELETE FROM user_identities WHERE user_id = $1 AND provider = 'google'",
+          [user.id],
+        );
+        if (!removed.rowCount) {
+          throw new HttpError(404, "Nenhuma conta Google conectada.");
+        }
+      });
+      res.json(await profileOf(user.id));
     }),
   );
 }

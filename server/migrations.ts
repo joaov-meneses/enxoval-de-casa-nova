@@ -643,6 +643,41 @@ export async function migrateDatabase() {
     );
     CREATE INDEX IF NOT EXISTS auth_failures_ip_time_idx ON auth_failures(ip, occurred_at DESC);
 
+    -- Autenticação social (Google OIDC): contas podem nascer sem senha local.
+    ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS user_identities (
+      id uuid PRIMARY KEY,
+      user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider text NOT NULL CHECK (provider IN ('google')),
+      provider_user_id text NOT NULL,
+      email text NOT NULL,
+      email_verified boolean NOT NULL DEFAULT false,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      last_used_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (provider, provider_user_id),
+      UNIQUE (user_id, provider)
+    );
+    CREATE INDEX IF NOT EXISTS user_identities_user_id_idx ON user_identities(user_id);
+
+    CREATE TABLE IF NOT EXISTS oauth_states (
+      state_hash text PRIMARY KEY,
+      browser_nonce_hash text NOT NULL,
+      provider text NOT NULL CHECK (provider IN ('google')),
+      mode text NOT NULL CHECK (mode IN ('login', 'register', 'link', 'invite')),
+      code_verifier text NOT NULL,
+      nonce text NOT NULL,
+      user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+      return_to text,
+      invitation_token_hash text,
+      signup_payload jsonb,
+      dev_callback_origin text,
+      expires_at timestamptz NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS oauth_states_expires_at_idx ON oauth_states(expires_at);
+    ALTER TABLE oauth_states ADD COLUMN IF NOT EXISTS dev_callback_origin text;
+
     CREATE INDEX IF NOT EXISTS sessions_token_hash_idx ON sessions(token_hash);
     CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions(expires_at);
     CREATE INDEX IF NOT EXISTS enxovais_owner_id_idx ON enxovais(owner_id);

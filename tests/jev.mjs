@@ -4,14 +4,12 @@ import test from "node:test";
 import {
   JEV_THRESHOLDS,
   assessItem,
-  candidatesFor,
   isJevConfigured,
   prioritizeItems,
-  recommendNext,
   setJevTransportForTests,
   urgencyKey,
 } from "../server/services/jev.ts";
-import { URGENCY_LEVELS, URGENCY_RUBRIC_VERSION, URGENCY_SCALE, urgencyLabel } from "../src/planning/purchaseUrgency.ts";
+import { URGENCY_LEVELS, URGENCY_RUBRIC_VERSION, URGENCY_SCALE } from "../src/planning/purchaseUrgency.ts";
 
 const profile = {
   housing: "apartamento",
@@ -57,7 +55,6 @@ test("sem chave do Jev nada é chamado e tudo volta vazio", async () => {
   setJevTransportForTests(null);
   assert.equal(isJevConfigured(), false);
   assert.equal(await assessItem({ name: "Torradeira", environments, classify: true, existing, profile }), null);
-  assert.equal(await recommendNext({ environment: "Cozinha", existing: [], candidates: [{ name: "Panela", essential: true, firstNight: false }], profile }), null);
   assert.equal(await prioritizeItems({ items: [{ id: "1", name: "Sofá", environment: "Sala" }], profile }), null);
 });
 
@@ -182,73 +179,6 @@ test("o teto diário de chamadas segura o Jev sem derrubar o app", async () => {
   }
 });
 
-test("candidatesFor aplica as regras do funil e tira o que a pessoa já tem", () => {
-  const names = (list) => list.map((candidate) => candidate.name);
-
-  const apt = candidatesFor("cozinha", ["Jogo de panelas"], profile);
-  assert.ok(apt.length > 0);
-  assert.ok(!names(apt).includes("Jogo de panelas"));
-
-  // "{cama}" vira "de casal" para quem mora em casal e "de solteiro" nos demais casos.
-  assert.ok(names(candidatesFor("quarto", [], profile)).includes("Jogo de cama de casal"));
-  assert.ok(names(candidatesFor("quarto", [], { ...profile, moment: "solo", people: 1 })).includes("Jogo de cama de solteiro"));
-
-  // Itens "só casa" não vão para apartamento, e vice-versa.
-  const keyed = (housing) => candidatesFor("externa", [], { ...profile, housing });
-  const casa = new Set(names(keyed("casa")));
-  assert.ok(casa.has("Mangueira"));
-  const apto = new Set(names(keyed("apartamento")));
-  assert.ok(!apto.has("Mangueira") && apto.has("Borrifador e regador"));
-  assert.notDeepEqual([...casa].sort(), [...apto].sort());
-});
-
-test("recommendNext: só essenciais entram enquanto faltar algum, e sem favorito claro devolve as melhores opções", async () => {
-  const candidates = [
-    { name: "Jogo de panelas", essential: true, firstNight: false },
-    { name: "Pratos rasos", essential: true, firstNight: true },
-    { name: "Talheres", essential: true, firstNight: true },
-    { name: "Tábua de corte", essential: true, firstNight: false },
-    { name: "Ralador", essential: false, firstNight: false },
-  ];
-  const input = { environment: "Cozinha", existing: ["Airfryer"], candidates, profile };
-
-  // Favorito claro.
-  const jev = fake(() => ({ answers: { proximo: { type: "choice", choice: "Pratos rasos", confidence: 0.88, probabilities: { "Pratos rasos": 0.9, Talheres: 0.05 } } } }));
-  setJevTransportForTests(jev);
-  const clear = await recommendNext(input);
-  assert.equal(clear.name, "Pratos rasos");
-  assert.equal(clear.clear, true);
-  assert.deepEqual(clear.options.map((option) => option.name), ["Pratos rasos"]);
-  const offered = Object.keys(jev.calls[0].questions.proximo.criteria);
-  assert.ok(!offered.includes("Ralador"), "opcionais ficam de fora enquanto faltar essencial");
-  assert.ok(offered.includes("__nenhum__"));
-  // Quem é usado na primeira noite vai primeiro nas opções.
-  assert.deepEqual(offered.slice(0, 2), ["Pratos rasos", "Talheres"]);
-
-  // Sem favorito (dados reais: 0,36 / 0,27 / 0,13): mostra as três melhores, da mais para a menos provável.
-  setJevTransportForTests(
-    fake(() => ({
-      answers: {
-        proximo: { type: "choice", choice: "Pratos rasos", confidence: 0.33, probabilities: { "Pratos rasos": 0.36, Talheres: 0.27, "Tábua de corte": 0.13, "Jogo de panelas": 0.06 } },
-      },
-    })),
-  );
-  const vague = await recommendNext(input);
-  assert.equal(vague.clear, false);
-  assert.deepEqual(vague.options.map((option) => option.name), ["Pratos rasos", "Talheres", "Tábua de corte"]);
-
-  // Sem nenhum essencial faltando, os opcionais voltam à disputa.
-  const optionalOnly = fake(() => ({ answers: { proximo: { type: "choice", choice: "Ralador", confidence: 0.7, probabilities: { Ralador: 0.8 } } } }));
-  setJevTransportForTests(optionalOnly);
-  assert.equal((await recommendNext({ ...input, candidates: [{ name: "Ralador", essential: false, firstNight: false }] })).name, "Ralador");
-
-  // O Jev diz que está completo, ou responde algo fora das opções: nada a sugerir.
-  setJevTransportForTests(fake(() => ({ answers: { proximo: { type: "choice", choice: "__nenhum__", confidence: 0.99, probabilities: {} } } })));
-  assert.equal(await recommendNext(input), null);
-  setJevTransportForTests(fake(() => ({ answers: { proximo: { type: "choice", choice: "Item inventado", confidence: 0.99, probabilities: {} } } })));
-  assert.equal(await recommendNext(input), null);
-});
-
 test("urgencyKey: renomear ou mudar de ambiente invalida a nota; caixa, acento e espaços não", () => {
   assert.equal(urgencyKey("Geladeira", "Cozinha"), urgencyKey("  geladeira ", "COZINHA"));
   assert.equal(urgencyKey("Máquina de lavar", "Área de Serviço"), urgencyKey("maquina de lavar", "area de servico"));
@@ -256,15 +186,10 @@ test("urgencyKey: renomear ou mudar de ambiente invalida a nota; caixa, acento e
   assert.notEqual(urgencyKey("Geladeira", "Cozinha"), urgencyKey("Geladeira", "Sala"));
 });
 
-test("a régua de urgência tem níveis distintos, em ordem, e o rótulo segue a nota", () => {
+test("a régua de urgência tem níveis distintos e versão na chave", () => {
   assert.equal(URGENCY_LEVELS, 8);
   assert.equal(new Set(URGENCY_SCALE.map((level) => level.label)).size, URGENCY_LEVELS);
   assert.equal(new Set(URGENCY_SCALE.map((level) => level.criterion)).size, URGENCY_LEVELS);
-  assert.equal(urgencyLabel(1), URGENCY_SCALE[0].label);
-  assert.equal(urgencyLabel(8), "Comprar já: leva tempo");
-  assert.equal(urgencyLabel(5.4), URGENCY_SCALE[4].label, "arredonda para o nível mais próximo");
-  assert.equal(urgencyLabel(0), URGENCY_SCALE[0].label, "fora da régua fica no extremo");
-  assert.equal(urgencyLabel(42), URGENCY_SCALE[URGENCY_LEVELS - 1].label);
   // A versão da régua entra na chave: ao mudar a régua, as notas antigas deixam de valer.
   assert.ok(urgencyKey("Geladeira", "Cozinha").startsWith(`v${URGENCY_RUBRIC_VERSION}|`));
 });

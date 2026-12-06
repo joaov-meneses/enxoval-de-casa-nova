@@ -9,17 +9,11 @@ export interface AnalyticsSink {
   resetAnalytics: () => void;
 }
 
-// What Nino answered, from fixed vocabularies only: never the item, room or recommendation names.
-function ninoOutcome(feature: string, data: Record<string, any>): AnalyticsProperties {
+// What Nino answered, from fixed vocabularies only: never the item name or room.
+function ninoOutcome(data: Record<string, any>): AnalyticsProperties {
   const source = ['catalog', 'jev'].includes(data.source) ? { source: data.source as string } : {};
-  if (feature === 'assess_item') {
-    const outcome = data.redundancy ? 'redundancy' : data.environment ? 'environment' : data.catalogItem ? 'catalog_match' : 'none';
-    return { outcome, ...source };
-  }
-  if (feature === 'recommend') {
-    return { outcome: data.recommendation ? 'recommended' : ['complete', 'none', 'unknown_room'].includes(data.reason) ? data.reason : 'none' };
-  }
-  return { outcome: Array.isArray(data.scores) && data.scores.length > 0 ? 'scored' : 'none' };
+  const outcome = data.redundancy ? 'redundancy' : data.environment ? 'environment' : data.catalogItem ? 'catalog_match' : 'none';
+  return { outcome, ...source };
 }
 
 // Called only after a successful response. Pick properties individually; never send input/output.
@@ -58,8 +52,9 @@ export function recordApiSuccess(sink: AnalyticsSink, path: string, method: stri
   if (/^\/api\/items\/[^/]+\/price-history$/.test(route)) capture('price_history_viewed');
   if (/^\/api\/enxovais\/[^/]+\/invitations$/.test(route) && method === 'POST') capture('invitation_sent');
   if (route === '/api/invitations/accept') capture('invitation_accepted');
-  const aiFeature = { '/api/ai/assess-item': 'assess_item', '/api/ai/recommend': 'recommend', '/api/ai/prioritize': 'prioritize' }[route];
-  if (aiFeature && data.available === true) capture('nino_used', { feature: aiFeature, ...ninoOutcome(aiFeature, data) });
+  if (route === '/api/ai/assess-item' && data.available === true) {
+    capture('nino_used', { feature: 'assess_item', ...ninoOutcome(data) });
+  }
   if (route === '/api/billing/checkout' && ['monthly', 'pass'].includes(String(input.plan))) capture('checkout_started', { plan: String(input.plan) });
   // Access is confirmed by the server. A return URL alone never counts as a conversion.
   if (route === '/api/billing/sync' && data.accessAllowed === true && ['monthly', 'pass'].includes(data.plan)) {
