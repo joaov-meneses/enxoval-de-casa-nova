@@ -39,7 +39,7 @@ Cada entrega é documentada em português em `docs/` (data, o que mudou, como va
 
 ## Não editar
 
-`.env*` (edite `.env.example`), `package-lock.json` (use `npm install`), `dist/`, `node_modules/`, `design/inventario/capturas-brutas/`.
+`package-lock.json` (use `npm install`), `dist/`, `node_modules/`, `design/inventario/capturas-brutas/`.
 
 ## Cuidados do domínio
 

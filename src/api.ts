@@ -805,9 +805,10 @@ export interface FiscalBilling {
   enabled: boolean;
   requireAddress: boolean;
   profile: { name: string; document: string; address?: import('../shared/fiscal').FiscalAddress | null };
-  invoices: { id: string; status: 'pending' | 'processing' | 'authorized' | 'cancelled' | 'needs_data' | 'rejected' | 'failed';
+  invoices: { id: string; status: 'pending' | 'processing' | 'authorized' | 'cancelling' | 'cancelled' | 'needs_data' | 'rejected' | 'failed';
     environment: 'homologacao' | 'producao'; amountCents: number; currency: string; number: string | null;
-    pdfUrl: string | null; xmlUrl: string | null; errorCode: string | null; createdAt: string }[];
+    pdfUrl: string | null; xmlUrl: string | null; cancellationXmlUrl?: string | null; cancelledAt?: string | null;
+    errorCode: string | null; createdAt: string }[];
 }
 export const fetchFiscalBilling = () => request<FiscalBilling>('/api/billing/fiscal');
 export const updateFiscalProfile = (profile: FiscalBilling['profile']) => request<FiscalBilling['profile']>('/api/billing/fiscal/profile', { method: 'PUT', body: JSON.stringify(profile) });

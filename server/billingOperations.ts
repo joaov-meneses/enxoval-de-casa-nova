@@ -2,8 +2,9 @@ import type Stripe from 'stripe';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { getPool, type Queryable } from './database.ts';
-import { fiscalConfig, fiscalEnabled, fiscalEnvironment, queryNationalInvoice } from './fiscal/provider.ts';
-import { materializeFiscalEvent, saveFiscalAuthorization } from './fiscal/service.ts';
+import { fiscalConfig, fiscalEnabled, fiscalEnvironment, fiscalModel, fiscalPolicy, queryNationalInvoice } from './fiscal/provider.ts';
+import { fiscalReference, materializeFiscalEvent, requestFiscalCancellation, saveFiscalAuthorization } from './fiscal/service.ts';
+import type { CancellationReasonCode, SubstitutionReasonCode } from './fiscal/dps.ts';
 
 export const REQUIRED_BILLING_EVENTS = ['customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted',
   'checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed',
@@ -19,13 +20,26 @@ export async function recordRefundEvent(db: Queryable, event: Stripe.Event) {
   const object = event.data.object as Stripe.Charge | Stripe.Refund;
   const chargeId = object.object === 'charge' ? object.id : idOf(object.charge);
   if (!chargeId) throw new Error('BILLING_REFUND_CHARGE_REQUIRED');
-  await db.query(`INSERT INTO billing_refund_cases (environment, charge_id, payment_intent_id, currency, last_event_id, last_event_created)
-    VALUES ($1, $2, $3, $4, $5, $6)
+  const chargeAmountCents = object.object === 'charge' && Number.isInteger(object.amount) ? object.amount : null;
+  const amountRefundedCents = object.object === 'charge' && Number.isInteger(object.amount_refunded)
+    ? object.amount_refunded
+    : object.object === 'refund' && object.status === 'succeeded' && Number.isInteger(object.amount)
+      ? object.amount : null;
+  const fullyRefunded = object.object === 'charge' ? Boolean(object.refunded) : false;
+  const refundStatus = object.object === 'charge' ? (object.refunded ? 'succeeded' : 'partial') : (object.status || null);
+  await db.query(`INSERT INTO billing_refund_cases (environment, charge_id, payment_intent_id, currency, last_event_id, last_event_created,
+      charge_amount_cents, amount_refunded_cents, fully_refunded, refund_status)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
     ON CONFLICT (environment, charge_id) DO UPDATE SET payment_intent_id = COALESCE(EXCLUDED.payment_intent_id, billing_refund_cases.payment_intent_id),
       last_event_id = EXCLUDED.last_event_id, last_event_created = EXCLUDED.last_event_created,
+      charge_amount_cents = COALESCE(EXCLUDED.charge_amount_cents, billing_refund_cases.charge_amount_cents),
+      amount_refunded_cents = COALESCE(EXCLUDED.amount_refunded_cents, billing_refund_cases.amount_refunded_cents),
+      fully_refunded = billing_refund_cases.fully_refunded OR EXCLUDED.fully_refunded,
+      refund_status = COALESCE(EXCLUDED.refund_status, billing_refund_cases.refund_status),
       review_status = 'pending', reviewed_at = NULL, updated_at = now()
     WHERE billing_refund_cases.last_event_created <= EXCLUDED.last_event_created`,
-  [environmentOf(event.livemode === true), chargeId, idOf(object.payment_intent) || null, object.currency, event.id, event.created]);
+  [environmentOf(event.livemode === true), chargeId, idOf(object.payment_intent) || null, object.currency, event.id, event.created,
+    chargeAmountCents, amountRefundedCents, fullyRefunded, refundStatus]);
 }
 
 /** Diagnóstico sanitizado: não inclui chaves, documentos pessoais nem URLs de checkout. */
@@ -298,4 +312,64 @@ export async function syncFiscalInvoice(id: string) {
   if (!remote) throw new Error('Emissor ainda não retornou a nota.');
   await saveFiscalAuthorization(db, id, remote);
   return { id, providerStatus: remote.status };
+}
+
+/** Solicita cancelamento fiscal de nota autorizada ou ainda não transmitida; nunca altera acesso ou cobra/estorna na Stripe. */
+export async function cancelFiscalInvoice(id: string, code: CancellationReasonCode, reason: string) {
+  if (!/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(id)) throw new Error('Informe o UUID da nota.');
+  const environment = fiscalEnvironment();
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(726351912)');
+    const result = await requestFiscalCancellation(client, id, environment, code, reason);
+    await client.query('INSERT INTO billing_operation_audit (id, action, environment, source_id, note) VALUES ($1, $2, $3, $4, $5)',
+      [randomUUID(), 'cancel_fiscal', environment, id, `[code=${code}] ${reason.trim()}`]);
+    await client.query('COMMIT');
+    return { ...result, environment };
+  } catch (err) { await client.query('ROLLBACK'); throw err; } finally { client.release(); }
+}
+
+/** Cria DPS substituta vinculada a uma NFS-e autorizada quando a correção exige substituição fiscal. */
+export async function substituteFiscalInvoice(id: string, reasonCode: SubstitutionReasonCode, reason: string, amountCents?: number) {
+  if (!/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(id)) throw new Error('Informe o UUID da nota.');
+  const normalizedReason = reason.trim().replace(/\s+/g, ' ');
+  if (!['01', '02', '03', '04', '05', '99'].includes(reasonCode) || normalizedReason.length < 15 || normalizedReason.length > 255) {
+    throw new Error('Informe código de substituição (01, 02, 03, 04, 05 ou 99) e justificativa de 15 a 255 caracteres.');
+  }
+  if (amountCents !== undefined && (!Number.isSafeInteger(amountCents) || amountCents <= 0)) {
+    throw new Error('Informe o valor em centavos positivo quando alterar o valor.');
+  }
+  const environment = fiscalEnvironment();
+  const policy = fiscalPolicy();
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(726351912)');
+    const original = (await client.query<{
+      id: string; user_id: string | null; source_id: string; amount_cents: number; plan: string;
+      recipient: Record<string, unknown>; paid_at: Date; competence: string | null; access_key: string | null;
+      payment_intent_id: string | null; status: string; substituted_by_invoice_id: string | null;
+    }>(`SELECT id, user_id, source_id, amount_cents, plan, recipient, paid_at, competence::text, access_key,
+      payment_intent_id, status, substituted_by_invoice_id FROM fiscal_invoices
+      WHERE id=$1 AND environment=$2 AND provider='national'`, [id, environment])).rows[0];
+    if (!original || original.status !== 'authorized' || !original.access_key || !/^\d{50}$/.test(original.access_key)) {
+      throw new Error('Somente notas autorizadas com chave de acesso podem ser substituídas.');
+    }
+    if (original.substituted_by_invoice_id) throw new Error('Nota já possui substituição registrada.');
+    const newId = randomUUID();
+    const newSourceId = `${original.source_id}:subst:${newId.slice(0, 8)}`;
+    const newPolicy = { ...policy, substitution: { accessKey: original.access_key, reasonCode, reason: normalizedReason } };
+    await client.query(`INSERT INTO fiscal_invoices (id, user_id, source_id, reference, environment, amount_cents, currency,
+        plan, recipient, model, paid_at, provider, competence, issue_at, issuance_policy, payment_intent_id, substituted_access_key)
+      VALUES ($1, $2, $3, $4, $5, $6, 'brl', $7, $8::jsonb, $9, $10, 'national', $11::date, now(), $12::jsonb, $13, $14)`,
+    [newId, original.user_id, newSourceId, fiscalReference(newSourceId, environment), environment,
+      amountCents ?? original.amount_cents, original.plan, JSON.stringify(original.recipient), fiscalModel(),
+      original.paid_at, original.competence, JSON.stringify(newPolicy), original.payment_intent_id, original.access_key]);
+    await client.query('UPDATE fiscal_invoices SET substituted_by_invoice_id=$2, updated_at=now() WHERE id=$1', [id, newId]);
+    await client.query('INSERT INTO billing_operation_audit (id, action, environment, source_id, note) VALUES ($1, $2, $3, $4, $5)',
+      [randomUUID(), 'substitute_fiscal', environment, id, `[code=${reasonCode} -> ${newId}] ${normalizedReason}`]);
+    await client.query('COMMIT');
+    return { originalId: id, substituteId: newId, environment };
+  } catch (err) { await client.query('ROLLBACK'); throw err; } finally { client.release(); }
 }

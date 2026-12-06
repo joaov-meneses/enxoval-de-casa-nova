@@ -114,5 +114,29 @@ export async function migrateFiscal(pool: Pool) {
     );
     CREATE INDEX IF NOT EXISTS billing_risk_cases_pending_idx
       ON billing_risk_cases (environment, updated_at) WHERE review_status='pending';
+    ALTER TABLE fiscal_invoices DROP CONSTRAINT IF EXISTS fiscal_invoices_status_check;
+    ALTER TABLE fiscal_invoices ADD CONSTRAINT fiscal_invoices_status_check
+      CHECK (status IN ('pending', 'processing', 'authorized', 'cancelling', 'cancelled', 'needs_data', 'rejected', 'failed'));
+    CREATE INDEX IF NOT EXISTS fiscal_invoices_cancelling_idx ON fiscal_invoices(next_attempt_at)
+      WHERE status = 'cancelling';
+    ALTER TABLE fiscal_invoices ADD COLUMN IF NOT EXISTS payment_intent_id text;
+    ALTER TABLE fiscal_invoices ADD COLUMN IF NOT EXISTS cancel_requested_at timestamptz;
+    ALTER TABLE fiscal_invoices ADD COLUMN IF NOT EXISTS cancelled_at timestamptz;
+    ALTER TABLE fiscal_invoices ADD COLUMN IF NOT EXISTS cancellation_code text;
+    ALTER TABLE fiscal_invoices ADD COLUMN IF NOT EXISTS cancellation_reason text;
+    ALTER TABLE fiscal_invoices ADD COLUMN IF NOT EXISTS cancellation_protocol text;
+    ALTER TABLE fiscal_invoices ADD COLUMN IF NOT EXISTS cancellation_xml text;
+    ALTER TABLE fiscal_invoices ADD COLUMN IF NOT EXISTS cancellation_payload jsonb;
+    ALTER TABLE fiscal_invoices ADD COLUMN IF NOT EXISTS substituted_access_key text;
+    ALTER TABLE fiscal_invoices ADD COLUMN IF NOT EXISTS substituted_by_invoice_id uuid REFERENCES fiscal_invoices(id);
+    CREATE INDEX IF NOT EXISTS fiscal_invoices_pi_idx ON fiscal_invoices(environment, payment_intent_id)
+      WHERE payment_intent_id IS NOT NULL;
+    ALTER TABLE billing_refund_cases ADD COLUMN IF NOT EXISTS charge_amount_cents integer;
+    ALTER TABLE billing_refund_cases ADD COLUMN IF NOT EXISTS amount_refunded_cents integer;
+    ALTER TABLE billing_refund_cases ADD COLUMN IF NOT EXISTS fully_refunded boolean NOT NULL DEFAULT false;
+    ALTER TABLE billing_refund_cases ADD COLUMN IF NOT EXISTS refund_status text;
+    ALTER TABLE billing_operation_audit DROP CONSTRAINT IF EXISTS billing_operation_audit_action_check;
+    ALTER TABLE billing_operation_audit ADD CONSTRAINT billing_operation_audit_action_check
+      CHECK (action IN ('enqueue_fiscal', 'review_refund', 'review_billing_case', 'cancel_fiscal', 'substitute_fiscal'));
   `);
 }

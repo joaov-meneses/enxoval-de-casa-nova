@@ -1,6 +1,7 @@
 import { getStripe } from '../billing.ts';
 import { checkBilling, reconcileBilling, reviewRefund, validateTestPix, enqueueMissingFiscal, syncFiscalInvoice,
-  listBillingCases, reviewBillingCase } from '../billingOperations.ts';
+  listBillingCases, reviewBillingCase, cancelFiscalInvoice, substituteFiscalInvoice } from '../billingOperations.ts';
+import type { CancellationReasonCode, SubstitutionReasonCode } from '../fiscal/dps.ts';
 import { getPool } from '../database.ts';
 import { stopPosthogLogs } from '../logger.ts';
 
@@ -33,7 +34,14 @@ try {
   } else if (command === 'sync-fiscal') {
     if (!args.includes('--invoice')) throw new Error('Informe --invoice com o UUID da nota.');
     result = await syncFiscalInvoice(value('--invoice'));
-  } else throw new Error('Use check, test-pix, reconcile, list-cases --environment <ambiente> [--kind <tipo>], review-case --environment <ambiente> --kind <tipo> --source <id> --event <evt_id> --note <motivo>, review-refund, enqueue-fiscal ou sync-fiscal.');
+  } else if (command === 'cancel-fiscal') {
+    for (const name of ['--invoice', '--code', '--reason']) if (!args.includes(name)) throw new Error(`Faltou ${name}.`);
+    result = await cancelFiscalInvoice(value('--invoice'), value('--code') as CancellationReasonCode, value('--reason'));
+  } else if (command === 'substitute-fiscal') {
+    for (const name of ['--invoice', '--code', '--reason']) if (!args.includes(name)) throw new Error(`Faltou ${name}.`);
+    const amountCents = args.includes('--amount-cents') ? Number(value('--amount-cents')) : undefined;
+    result = await substituteFiscalInvoice(value('--invoice'), value('--code') as SubstitutionReasonCode, value('--reason'), amountCents);
+  } else throw new Error('Use check, test-pix, reconcile, list-cases, review-case, review-refund, enqueue-fiscal, sync-fiscal, cancel-fiscal ou substitute-fiscal.');
   console.log(JSON.stringify(result, null, 2));
 } catch (err) {
   // SDKs podem anexar headers e chaves à exceção. Não imprimir o objeto de erro.

@@ -8,7 +8,7 @@ import type { FiscalAddress } from '../../shared/fiscal';
 const EMPTY_ADDRESS: FiscalAddress = { logradouro: '', numero: '', complemento: '', bairro: '', codigo_municipio: '', uf: '', cep: '' };
 
 const STATUS: Record<FiscalBilling['invoices'][number]['status'], string> = {
-  pending: 'Aguardando emissão', processing: 'Em processamento', authorized: 'Emitida', cancelled: 'Cancelada',
+  pending: 'Aguardando emissão', processing: 'Em processamento', authorized: 'Emitida', cancelling: 'Em cancelamento', cancelled: 'Cancelada',
   needs_data: 'Complete os dados fiscais abaixo', rejected: 'Emissão precisa de revisão pela equipe', failed: 'Emissão temporariamente indisponível',
 };
 
@@ -85,10 +85,13 @@ export function FiscalBillingSection() {
     {notice && <p role="status">{notice}</p>}
     {data.invoices.length ? <ul className="profile-fiscal-list">{data.invoices.map(invoice => <li key={invoice.id}>
       <div><strong>{invoice.number ? `Nota ${invoice.number}` : 'Nota fiscal'}</strong> · {formatBillingAmount({ amount: invoice.amountCents, currency: invoice.currency })}</div>
-      <p>{new Date(invoice.createdAt).toLocaleDateString('pt-BR')} · {STATUS[invoice.status]}{invoice.environment === 'homologacao' && ' · Homologação, sem valor fiscal'}</p>
-      {invoice.status === 'authorized' && <div className="profile-billing-actions">
+      <p>{new Date(invoice.createdAt).toLocaleDateString('pt-BR')} · {STATUS[invoice.status]}{invoice.status === 'cancelled' && invoice.cancelledAt ? ` em ${new Date(invoice.cancelledAt).toLocaleDateString('pt-BR')}` : ''}{invoice.environment === 'homologacao' && ' · Homologação, sem valor fiscal'}</p>
+      {(invoice.status === 'authorized' || invoice.status === 'cancelling') && <div className="profile-billing-actions">
         {invoice.pdfUrl && <a href={invoice.pdfUrl} target="_blank" rel="noopener noreferrer">Abrir nota (PDF)</a>}
         {invoice.xmlUrl && <a href={invoice.xmlUrl} target="_blank" rel="noopener noreferrer">Baixar XML</a>}
+      </div>}
+      {invoice.status === 'cancelled' && invoice.cancellationXmlUrl && <div className="profile-billing-actions">
+        <a href={invoice.cancellationXmlUrl} target="_blank" rel="noopener noreferrer">Baixar XML do cancelamento</a>
       </div>}
     </li>)}</ul> : <p>Nenhuma nota fiscal disponível ainda.</p>}
     <Button type="button" variant="outline" disabled={busy} onClick={() => setAttempt(value => value + 1)}>Atualizar notas</Button>

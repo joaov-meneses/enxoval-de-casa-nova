@@ -12,7 +12,9 @@ export function registerFiscalRoutes(router: Router, requireUser: (req: Request)
     const profile = (await getPool().query<{ fiscal_profile: FiscalRecipient }>('SELECT fiscal_profile FROM users WHERE id = $1', [user.id])).rows[0]?.fiscal_profile || {};
     const invoices = (await getPool().query(`SELECT id, status, environment, amount_cents AS "amountCents", currency,
       number, pdf_url AS "pdfUrl", CASE WHEN authorized_xml IS NOT NULL THEN '/api/billing/fiscal/' || id::text || '/xml' ELSE xml_url END AS "xmlUrl",
-      access_key AS "accessKey", competence::text, issue_at AS "issueAt", error_code AS "errorCode", created_at AS "createdAt"
+      CASE WHEN cancellation_xml IS NOT NULL THEN '/api/billing/fiscal/' || id::text || '/cancel-xml' ELSE NULL END AS "cancellationXmlUrl",
+      access_key AS "accessKey", competence::text, issue_at AS "issueAt", cancelled_at AS "cancelledAt",
+      error_code AS "errorCode", created_at AS "createdAt"
       FROM fiscal_invoices WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`, [user.id])).rows;
     res.json({ enabled: fiscalEnabled(), requireAddress: fiscalAddressRequired(), profile: { name: profile.name || '', document: profile.document || '', address: profile.address || null }, invoices });
   }));
@@ -22,6 +24,13 @@ export function registerFiscalRoutes(router: Router, requireUser: (req: Request)
     if (!row?.authorized_xml) throw new HttpError(404, 'Documento fiscal não encontrado.');
     res.set('Cache-Control', 'no-store').set('Content-Disposition', 'attachment; filename="nfse.xml"')
       .type('application/xml').send(row.authorized_xml);
+  }));
+  router.get('/billing/fiscal/:id/cancel-xml', asyncHandler(async (req, res) => {
+    const user = await requireUser(req);
+    const row = (await getPool().query('SELECT cancellation_xml FROM fiscal_invoices WHERE id::text=$1 AND user_id=$2', [req.params.id, user.id])).rows[0];
+    if (!row?.cancellation_xml) throw new HttpError(404, 'Documento de cancelamento não encontrado.');
+    res.set('Cache-Control', 'no-store').set('Content-Disposition', 'attachment; filename="nfse-cancelamento.xml"')
+      .type('application/xml').send(row.cancellation_xml);
   }));
   router.put('/billing/fiscal/profile', asyncHandler(async (req, res) => {
     const user = await requireUser(req);
