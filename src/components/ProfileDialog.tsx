@@ -11,6 +11,7 @@ import { ProfilePhotoEditor } from "./ProfilePhotoEditor";
 import { Select } from "./Select";
 import {
   cancelSubscription,
+  disconnectGoogleAccount,
   fetchBillingStatus,
   fetchMarketingPreference,
   fetchWarrantyReminders,
@@ -21,12 +22,14 @@ import {
   removeProfileAvatar,
   requestPasswordReset,
   formatBillingAmount,
+  startGoogleAuth,
   updateEnxoval,
   updateProfile,
   uploadProfileAvatar,
   type BillingStatus,
   type ProfileData,
 } from "../api";
+import { GoogleIcon } from "./GoogleIcon";
 import type { AuthUser, EnxovalSummary } from "../types";
 import { imageFileProblem, prepareImageForUpload } from "../imageUpload";
 import { STATES } from "../onboarding/plan";
@@ -259,23 +262,49 @@ export function ProfileDialog({
                       <ShieldCheck size={18} />
                       Segurança da conta
                     </h3>
-                    <p>
-                      Receba no seu e-mail um link para criar uma nova senha.
-                    </p>
-                    <Button variant="brand" size="brand"
-                      className="button button-outline button-small"
-                      disabled={busy}
-                      onClick={() =>
-                        void run(async () => {
-                          await requestPasswordReset(user.email);
-                          setMessage(
-                            "Enviamos as instruções para redefinir sua senha. Confira seu e-mail.",
-                          );
-                        })
-                      }
-                    >
-                      Redefinir senha por e-mail
-                    </Button>
+                    {profile?.hasPassword === false ? (
+                      <>
+                        <p>
+                          Você entra no Casa Mia usando o Google e ainda não criou
+                          uma senha. Receba um link por e-mail se quiser entrar
+                          também com e-mail e senha.
+                        </p>
+                        <Button variant="brand" size="brand"
+                          className="button button-outline button-small"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(async () => {
+                              await requestPasswordReset(user.email);
+                              setMessage(
+                                "Enviamos um link para você criar uma senha. Confira seu e-mail.",
+                              );
+                            })
+                          }
+                        >
+                          Criar senha por e-mail
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <p>
+                          Receba no seu e-mail um link para criar uma nova senha.
+                        </p>
+                        <Button variant="brand" size="brand"
+                          className="button button-outline button-small"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(async () => {
+                              await requestPasswordReset(user.email);
+                              setMessage(
+                                "Enviamos as instruções para redefinir sua senha. Confira seu e-mail.",
+                              );
+                            })
+                          }
+                        >
+                          Redefinir senha por e-mail
+                        </Button>
+                      </>
+                    )}
                     {profile?.createdAt && (
                       <small>
                         Conta criada em{" "}
@@ -286,6 +315,70 @@ export function ProfileDialog({
                       </small>
                     )}
                   </section>
+                  {(profile?.google?.available || profile?.google?.connected) && (
+                    <section className="profile-security">
+                      <h3>
+                        <GoogleIcon size={18} />
+                        Conta Google
+                      </h3>
+                      {profile.google.connected ? (
+                        <>
+                          <p>
+                            Conectada como{" "}
+                            <strong>{profile.google.email ?? user.email}</strong>.
+                          </p>
+                          <Button
+                            variant="brand"
+                            size="brand"
+                            type="button"
+                            className="button button-outline button-small"
+                            disabled={busy || profile.hasPassword === false}
+                            onClick={() =>
+                              void run(async () => {
+                                acceptProfile(await disconnectGoogleAccount());
+                                setMessage("Conta Google desconectada.");
+                              })
+                            }
+                          >
+                            Desconectar Google
+                          </Button>
+                          {profile.hasPassword === false && (
+                            <small>
+                              Crie uma senha por e-mail acima antes de
+                              desconectar o Google para não perder o acesso à
+                              sua conta.
+                            </small>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <p>
+                            Conecte sua conta Google para entrar no Casa Mia com
+                            um clique.
+                          </p>
+                          <Button
+                            variant="brand"
+                            size="brand"
+                            type="button"
+                            className="button button-outline button-small profile-google-connect"
+                            disabled={busy}
+                            onClick={() =>
+                              void run(async () => {
+                                const { url } = await startGoogleAuth({
+                                  mode: "link",
+                                  returnTo: window.location.pathname,
+                                });
+                                window.location.assign(url);
+                              })
+                            }
+                          >
+                            <GoogleIcon size={16} />
+                            Conectar conta Google
+                          </Button>
+                        </>
+                      )}
+                    </section>
+                  )}
                   {marketing !== null && !user.isGuest && (
                     <section className="profile-security">
                       <h3>E-mails do Casa Mia</h3>

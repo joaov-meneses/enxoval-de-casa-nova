@@ -24,6 +24,7 @@ export const fiscalEnabled = () => process.env.NFSE_NACIONAL_ENABLED === 'true';
 export const fiscalEnvironment = (): FiscalEnvironment => process.env.NFSE_NACIONAL_ENVIRONMENT === 'producao' ? 'producao' : 'homologacao';
 export const fiscalAddressRequired = () => process.env.NFSE_NACIONAL_REQUIRE_ADDRESS !== 'false';
 export const fiscalModel = (): FiscalModel => 'nfsen';
+export const fiscalCancelOnRefund = (): 'auto' | 'manual' => process.env.NFSE_NACIONAL_CANCEL_ON_REFUND === 'auto' ? 'auto' : 'manual';
 export function validTaxDocument(value: string) {
   if (!/^\d{11}$|^\d{14}$/.test(value) || /^(\d)\1+$/.test(value)) return false;
   const digits = [...value].map(Number);
@@ -101,7 +102,7 @@ export function nationalRequest(config: FiscalConfig, path: string, payload?: un
         try { data = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return reject(new FiscalProviderError(status)); }
         if (status === 404 && body === undefined) return resolve(null);
         if (status < 200 || status >= 300) {
-          const rejected = body !== undefined && status === 400 && Array.isArray(data?.erros) && data.erros.length > 0;
+          const rejected = body !== undefined && (status === 400 || status === 422) && Array.isArray(data?.erros) && data.erros.length > 0;
           return reject(new FiscalProviderError(status, rejected ? data.erros : null, rejected));
         }
         resolve(data);
@@ -138,6 +139,53 @@ export async function queryNationalInvoice(config: FiscalConfig, dpsId: string) 
   const note = await nationalRequest(config, `/nfse/${lookup.chaveAcesso}`);
   if (!note) throw new Error('FISCAL_PROVIDER_RESPONSE');
   return parseNationalInvoice({ ...note, chaveAcesso: lookup.chaveAcesso }, dpsId);
+}
+
+export interface FiscalCancellationResult { status: 'cancelled'; accessKey: string; protocol: string; xml: string }
+
+function parseSafeXml(gzipB64: string) {
+  const xml = gunzipSync(Buffer.from(gzipB64, 'base64'), { maxOutputLength: 8_000_000 }).toString('utf8');
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('FISCAL_PROVIDER_RESPONSE');
+  const doc = new DOMParser({ onError: () => { throw new Error('FISCAL_PROVIDER_RESPONSE'); } }).parseFromString(xml, 'text/xml');
+  return { xml, doc };
+}
+
+export function parseNationalCancellation(data: any, accessKey: string): FiscalCancellationResult {
+  if (!/^\d{50}$/.test(accessKey)) throw new Error('FISCAL_ACCESS_KEY_REQUIRED');
+  const encoded = typeof data?.eventoXmlGZipB64 === 'string' ? data.eventoXmlGZipB64
+    : typeof data?.nfseXmlGZipB64 === 'string' ? data.nfseXmlGZipB64 : null;
+  if (!encoded) throw new Error('FISCAL_PROVIDER_RESPONSE');
+  const { xml, doc } = parseSafeXml(encoded);
+  const keys = doc.getElementsByTagNameNS(NS, 'chNFSe');
+  const cancelNodes = doc.getElementsByTagNameNS(NS, 'e101101');
+  if (cancelNodes.length !== 1 || !keys.length || keys[0].textContent?.trim() !== accessKey) {
+    throw new Error('FISCAL_PROVIDER_RESPONSE');
+  }
+  const infEvento = doc.getElementsByTagNameNS(NS, 'infEvento')[0] || doc.getElementsByTagNameNS(NS, 'infPedReg')[0];
+  const nProt = doc.getElementsByTagNameNS(NS, 'nProt')[0]?.textContent?.trim();
+  const protocol = String(data?.nProt || data?.protocolo || nProt || infEvento?.getAttribute('Id') || accessKey);
+  return { status: 'cancelled', accessKey, protocol, xml };
+}
+
+export async function queryNationalCancellation(config: FiscalConfig, accessKey: string): Promise<FiscalCancellationResult | null> {
+  if (!/^\d{50}$/.test(accessKey)) throw new Error('FISCAL_ACCESS_KEY_REQUIRED');
+  const response = await nationalRequest(config, `/nfse/${accessKey}/eventos`);
+  if (!response) return null;
+  const list = Array.isArray(response) ? response : Array.isArray(response?.eventos) ? response.eventos : [response];
+  for (const item of list) {
+    if (!item || (item.tipoEvento && String(item.tipoEvento) !== '101101')) continue;
+    if (typeof item.eventoXmlGZipB64 === 'string' || typeof item.nfseXmlGZipB64 === 'string') {
+      try { return parseNationalCancellation(item, accessKey); } catch { continue; }
+    }
+  }
+  return null;
+}
+
+export async function cancelNationalInvoice(config: FiscalConfig, accessKey: string, pedidoRegistroEventoXmlGZipB64: string): Promise<FiscalCancellationResult> {
+  const existing = await queryNationalCancellation(config, accessKey);
+  if (existing) return existing;
+  const response = await nationalRequest(config, `/nfse/${accessKey}/eventos`, { pedidoRegistroEventoXmlGZipB64 });
+  return parseNationalCancellation(response, accessKey);
 }
 
 export function fiscalDocumentUrl(value: unknown, config: FiscalConfig) {

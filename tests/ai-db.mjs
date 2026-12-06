@@ -148,22 +148,17 @@ try {
   };
 
   // 0. Sem login, nada funciona.
-  assert.equal((await call("/ai/status")).status, 401);
   assert.equal((await call("/ai/assess-item", "POST", { enxovalId: "x", name: "Torradeira" })).status, 401);
 
   const registered = await call("/auth/register", "POST", { email: OWNER_EMAIL, password: strongPassword() });
   assert.equal(registered.status, 201, JSON.stringify(registered.data));
-  // Conta paga: este teste cobre o Nino, não as travas do plano gratuito (tests/freemium-db.mjs).
+  // Conta paga: este teste cobre o assess-item, não as travas do plano gratuito (tests/freemium-db.mjs).
   await getPool().query("UPDATE users SET plan = 'monthly' WHERE id = $1", [registered.data.user.id]);
   const funnel = await call("/enxovais", "POST", { name: "Casa da Marina", plan, profile, userName: OWNER_NAME });
   assert.equal(funnel.status, 201, JSON.stringify(funnel.data));
   const enxovalId = funnel.data.enxoval.id;
   const kitchen = funnel.data.categories.find((category) => category.name === "Cozinha");
   assert.ok(kitchen);
-
-  // 1. Status com chave configurada.
-  assert.deepEqual((await call("/ai/status")).data, { enabled: true });
-  console.log("PASS: status mostra o Jev ligado para quem está logado.");
 
   // 2a. Item que o catálogo conhece: ambiente e redundância saem do banco, sem nenhuma chamada ao Jev.
   received.length = 0;
@@ -212,143 +207,18 @@ try {
   assert.equal(received.length, 0);
   console.log("PASS: só pergunta o ambiente quando a pessoa ainda não escolheu; nomes curtos não consultam.");
 
-  // 4. Próximo item de um ambiente: vem do catálogo, nunca repete o que já existe e respeita a casa.
-  received.length = 0;
-  const next = await call("/ai/recommend", "POST", { enxovalId, categoryId: kitchen.id });
-  assert.equal(next.status, 200, JSON.stringify(next.data));
-  assert.ok(next.data.recommendation, JSON.stringify(next.data));
-  assert.equal(next.data.recommendation.categoryId, kitchen.id);
-  assert.equal(next.data.recommendation.clear, true);
-  assert.equal(next.data.recommendation.options[0].name, next.data.recommendation.name);
-  const offered = Object.keys(received[0].body.questions.proximo.criteria);
-  assert.ok(offered.includes(next.data.recommendation.name));
-  assert.ok(!offered.includes("Jogo de panelas") && !offered.includes("Airfryer"), "itens que a pessoa já tem não são oferecidos");
-  assert.ok(offered.includes("__nenhum__"));
-  console.log("PASS: recommend escolhe entre itens do catálogo que ainda faltam.");
-
-  // Ambiente que o catálogo não conhece não consulta o Jev.
-  const garage = await call("/categories", "POST", { enxovalId, name: "Garagem" });
-  assert.equal(garage.status, 201, JSON.stringify(garage.data));
-  received.length = 0;
-  const unknown = await call("/ai/recommend", "POST", { enxovalId, categoryId: garage.data.id });
-  assert.deepEqual([unknown.data.recommendation, unknown.data.reason], [null, "unknown_room"]);
-  assert.equal(received.length, 0);
-  assert.equal((await call("/ai/recommend", "POST", { enxovalId, categoryId: randomUUID() })).status, 404);
-  console.log("PASS: ambiente desconhecido não gasta chamada; ambiente de outro enxoval dá 404.");
-
-  // 5. Urgência por ambiente. Itens do catálogo recebem a nota da faixa de perfil (moradia × clima × situação), que
-  // vale para todos os enxovais; o item guarda só um espelho.
-  const urgencyIn = async (categoryId) => call("/ai/prioritize", "POST", { enxovalId, categoryId });
-  const asked = () => received.flatMap((entry) => Object.values(entry.body.questions).map((question) => question.instructions.item.nome));
-  const byName = (list) => Object.fromEntries(list.map((entry) => [entry.name, entry]));
-  const linkedItems = byName((await call(`/items?enxovalId=${enxovalId}`)).data);
-  assert.ok(linkedItems["Airfryer"].catalogItemId, "itens do funil nascem ligados ao catálogo");
-  assert.ok(linkedItems["Cama de casal"].catalogItemId);
-  assert.equal(linkedItems["Cama de casal"].catalog.leadTimeWeeks, 3, "e herdam o prazo de entrega");
-
-  received.length = 0;
-  const first = await urgencyIn(kitchen.id);
-  assert.equal(first.status, 200, JSON.stringify(first.data));
-  assert.equal(first.data.scores.length, 2);
-  assert.ok(first.data.scores.every((entry) => entry.urgency === 4.2 && entry.confidence === 0.8));
-  assert.deepEqual([first.data.inferred, first.data.cached, first.data.shared, first.data.unscored], [2, 0, 2, 0]);
-  assert.deepEqual(asked().sort(), ["Air fryer", "Jogo de panelas"], "só os itens do ambiente pedido, pelo nome do catálogo");
-  assert.deepEqual(received[0].body.state, { moradia: "apartamento", clima: "quente", situacao: "casal" }, "a faixa de perfil, sem prazo nem dados da pessoa");
-  assert.ok(!JSON.stringify(received.map((entry) => entry.body)).includes(funnel.data.items[0].id), "ids internos não vão para o Jev");
-  const sharedRows = await getPool().query("SELECT profile_bucket FROM catalog_item_urgency");
-  assert.deepEqual([...new Set(sharedRows.rows.map((row) => row.profile_bucket))], ["apartamento|hot|casal"]);
-  console.log("PASS: prioritize avalia só os itens pendentes do ambiente pedido e guarda a nota para a faixa de perfil.");
-
-  // Segunda consulta ao mesmo ambiente: tudo vem do banco, sem tocar no Jev.
-  received.length = 0;
-  const again = await urgencyIn(kitchen.id);
-  assert.deepEqual([again.data.inferred, again.data.cached, again.data.unscored], [0, 2, 0]);
-  assert.equal(received.length, 0, "nota já guardada não gasta outra consulta");
-  const stored = byName((await call(`/items?enxovalId=${enxovalId}`)).data);
-  assert.equal(stored["Airfryer"].aiUrgency, 4.2);
-  assert.equal(stored["Airfryer"].aiUrgencyConfidence, 0.8);
-  assert.equal(stored["Cama de casal"].aiUrgency, null, "outros ambientes seguem sem nota");
-  console.log("PASS: a nota fica gravada no item e não é inferida de novo.");
-
-  // Item novo: só ele é avaliado.
-  const added = await call("/items", "POST", { enxovalId, categoryId: kitchen.id, name: "Tábua de corte" });
-  assert.equal(added.status, 201, JSON.stringify(added.data));
-  received.length = 0;
-  const withNew = await urgencyIn(kitchen.id);
-  assert.deepEqual(asked(), ["Tábua de corte"]);
-  assert.deepEqual([withNew.data.inferred, withNew.data.cached], [1, 2]);
-
-  // Renomear invalida a nota; só o item renomeado é reavaliado. Mudar caixa e acento não conta.
-  const airfryerId = stored["Airfryer"].id;
-  assert.equal((await call(`/items/${airfryerId}`, "PATCH", { name: "AIRFRYER" })).data.aiUrgency, 4.2, "mudança só de caixa mantém a nota");
-  received.length = 0;
-  assert.equal((await urgencyIn(kitchen.id)).data.inferred, 0);
-  assert.equal(received.length, 0);
-  const renamed = await call(`/items/${airfryerId}`, "PATCH", { name: "Airfryer 5 litros" });
-  assert.equal(renamed.data.aiUrgency, null, "renomear descarta a nota guardada no item");
-  assert.equal(renamed.data.catalogItemId, linkedItems["Airfryer"].catalogItemId, "mas o nome novo é o mesmo item do catálogo");
-  received.length = 0;
-  const afterRename = await urgencyIn(kitchen.id);
-  assert.equal(received.length, 0, "a nota da faixa já existe: o Jev não é consultado de novo");
-  assert.deepEqual([afterRename.data.inferred, afterRename.data.shared], [0, 1]);
-
-  // Um item livre (que o catálogo não conhece) segue com nota própria, inferida com a casa inteira da pessoa.
-  const free = await call("/items", "POST", { enxovalId, categoryId: kitchen.id, name: "Panquequeira" });
-  assert.equal(free.data.item.catalogItemId, null);
-  received.length = 0;
-  const withFree = await urgencyIn(kitchen.id);
-  assert.deepEqual(asked(), ["Panquequeira"]);
-  assert.equal(received[0].body.state.moradores, 2, "item livre leva a casa da pessoa");
-  assert.ok(!("semanas_ate_a_mudanca" in received[0].body.state), "mas não o prazo: a nota não envelhece com a data");
-  assert.equal(withFree.data.inferred, 1);
-  await call(`/items/${free.data.item.id}`, "DELETE");
-
-  // Notas gravadas com uma versão antiga da régua não valem: o espelho é refeito a partir da nota da faixa.
-  const tabua = withNew.data.scores.find((entry) => entry.id === added.data.item.id);
-  assert.ok(tabua);
-  await getPool().query("UPDATE items SET ai_urgency_key = $2 WHERE id = $1", [added.data.item.id, "v1|tabua de corte|cozinha"]);
-  const reassessed = await urgencyIn(kitchen.id);
-  assert.equal(reassessed.data.shared, 1, "nota de régua antiga é trocada pela da faixa, sem Jev");
-  assert.equal(
-    (await getPool().query("SELECT ai_urgency_key FROM items WHERE id = $1", [added.data.item.id])).rows[0].ai_urgency_key,
-    "v3|tabua de corte|cozinha",
-    "e regravada com a chave da régua atual",
-  );
-
-  // Mover de ambiente também invalida.
-  const moved = await call(`/items/${airfryerId}`, "PATCH", { categoryId: garage.data.id });
-  assert.equal(moved.status, 200, JSON.stringify(moved.data));
-  assert.equal(moved.data.aiUrgency, null, "mudar de ambiente descarta a nota");
-  console.log("PASS: só itens novos, renomeados ou movidos de ambiente voltam a consultar o Jev.");
-
-  // Itens comprados saem da lista, e ambiente de outro enxoval dá 404.
-  const bought = stored["Jogo de panelas"];
-  assert.equal((await call(`/items/${bought.id}`, "PATCH", { status: "bought" })).status, 200);
-  received.length = 0;
-  const open = await urgencyIn(kitchen.id);
-  assert.ok(!open.data.scores.some((entry) => entry.id === bought.id));
-  assert.equal(received.length, 0);
-  assert.equal((await urgencyIn(randomUUID())).status, 404);
-  console.log("PASS: itens já comprados não entram na lista de prioridades.");
-
-  // 6. Outra pessoa não consulta o enxoval alheio.
+  // 4. Outra pessoa não consulta o enxoval alheio.
   const ownerCookie = cookie;
   cookie = "";
   const stranger = await call("/auth/register", "POST", { email: "intrusa@example.invalid", password: strongPassword() });
   assert.equal(stranger.status, 201, JSON.stringify(stranger.data));
   received.length = 0;
-  for (const [path, body] of [
-    ["/ai/assess-item", { enxovalId, name: "Torradeira", classify: true }],
-    ["/ai/recommend", { enxovalId, categoryId: kitchen.id }],
-    ["/ai/prioritize", { enxovalId, categoryId: kitchen.id }],
-  ]) {
-    assert.equal((await call(path, "POST", body)).status, 404, `${path} de enxoval alheio`);
-  }
+  assert.equal((await call("/ai/assess-item", "POST", { enxovalId, name: "Torradeira", classify: true })).status, 404, "/ai/assess-item de enxoval alheio");
   assert.equal(received.length, 0);
   cookie = ownerCookie;
-  console.log("PASS: só quem participa do enxoval consulta o Nino sobre ele.");
+  console.log("PASS: só quem participa do enxoval consulta /ai/assess-item sobre ele.");
 
-  // 7. Jev fora do ar: a rota responde vazio, sem erro.
+  // 5. Jev fora do ar: a rota responde vazio, sem erro.
   await new Promise((resolve) => fakeJev.close(resolve));
   fakeJev = undefined;
   setJevTransportForTests(undefined);
@@ -358,16 +228,13 @@ try {
   assert.deepEqual(down.data, { available: true, source: "jev", catalogItem: null, environment: null, redundancy: null });
   console.log("PASS: se o Jev não responde, a rota devolve vazio e o app segue.");
 
-  // 8. Sem chave: a ajuda some, nada é chamado.
+  // 6. Sem chave: o Jev não é chamado, mas o catálogo local segue respondendo.
   setJevTransportForTests(null);
-  assert.deepEqual((await call("/ai/status")).data, { enabled: false });
   assert.deepEqual((await call("/ai/assess-item", "POST", { enxovalId, name: "Panquequeira", classify: true })).data, { available: false, environment: null, redundancy: null, catalogItem: null });
   const offline = await call("/ai/assess-item", "POST", { enxovalId, name: "Torradeira", classify: true });
   assert.equal(offline.data.source, "catalog", "o catálogo continua ajudando sem a chave do Jev");
   assert.equal(offline.data.environment.id, kitchen.id);
-  assert.deepEqual((await call("/ai/recommend", "POST", { enxovalId, categoryId: kitchen.id })).data, { available: false, recommendation: null, reason: "unavailable" });
-  assert.deepEqual((await call("/ai/prioritize", "POST", { enxovalId, categoryId: kitchen.id })).data, { available: false, categoryId: kitchen.id, scores: [], inferred: 0, cached: 0, unscored: 0 });
-  console.log("PASS: sem chave do Jev o app funciona como antes.");
+  console.log("PASS: sem chave do Jev o app funciona com o catálogo.");
 } finally {
   if (fakeJev) await new Promise((resolve) => fakeJev.close(resolve));
   if (server)

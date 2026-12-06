@@ -1,11 +1,14 @@
 import { Button } from "@/src/components/ui/button";
 import { Label } from "@/src/components/ui/label";
-import type { RefObject } from "react";
+import { useState, type RefObject } from "react";
 import {
   Home,
   Plus,
   UserPlus,
   Trash2,
+  Pencil,
+  Check,
+  ChevronDown,
   DoorOpen,
   LogOut,
   X,
@@ -22,7 +25,6 @@ import type {
   EnxovalMember,
 } from "../types";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
-import { Select } from "./Select";
 import { EnvironmentList } from "./EnvironmentList";
 import { activeItems, doneItems } from "../itemStatus";
 import { enxovalSelectOptions } from "../enxovais";
@@ -49,8 +51,9 @@ interface WorkspaceMenuProps {
   busy: boolean;
   onSwitch: (id: string) => void;
   onCreate: () => void;
+  onRenameEnxoval: (enxoval: EnxovalSummary) => void;
   onInvite: () => void;
-  onDelete: () => void;
+  onDelete: (enxoval?: EnxovalSummary) => void;
   onLeave: () => void;
   onLogout: () => void;
   /** Abre a central de ajuda (relatar problema ou sugerir melhoria). */
@@ -61,14 +64,16 @@ interface WorkspaceMenuProps {
 }
 
 export function WorkspaceMenu(props: WorkspaceMenuProps) {
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const hasEnxoval = Boolean(props.activeEnxoval);
   const isOwner = props.activeEnxoval?.role === "owner";
   const run = (action: () => void) => {
+    setSwitcherOpen(false);
     props.onClose();
     action();
   };
   return (
-    <Sheet open={props.open} onOpenChange={open => { if (!open) props.onClose(); }}>
+    <Sheet open={props.open} onOpenChange={open => { if (!open) { setSwitcherOpen(false); props.onClose(); } }}>
       <SheetContent brandLayout layoutClassName="workspace-menu-layer" overlayClassName="workspace-menu-backdrop" showCloseButton={false}
         id="workspace-menu" className="workspace-menu-panel" aria-labelledby="workspace-menu-title" aria-describedby={undefined}
         onCloseAutoFocus={event => { event.preventDefault(); props.triggerRef.current?.focus(); }}>
@@ -103,28 +108,86 @@ export function WorkspaceMenu(props: WorkspaceMenuProps) {
             <Label htmlFor="menu-enxoval">
               <Home size={17} /> Trocar de enxoval
             </Label>
-            {props.enxovais.length > 0 ? (
-              <Select
-                id="menu-enxoval"
-                autoFocus
-                value={props.activeEnxoval?.id ?? ""}
-                disabled={props.busy}
-                onChange={(id) => run(() => props.onSwitch(id))}
-                options={enxovalSelectOptions(props.enxovais)}
-              />
-            ) : (
-              <p>Vamos começar seu primeiro enxoval?</p>
-            )}
-            {props.user.isGuest !== true && (
-              <Button variant="brand" size="brand"
+            <div className="enxoval-dropdown">
+              <button
                 type="button"
-                className="workspace-menu-create"
+                id="menu-enxoval"
+                className="casamia-select-trigger enxoval-dropdown-trigger"
+                aria-expanded={switcherOpen}
+                aria-haspopup="listbox"
                 disabled={props.busy}
-                onClick={() => run(props.onCreate)}
+                onClick={() => setSwitcherOpen((open) => !open)}
               >
-                <Plus size={17} /> Criar novo enxoval
-              </Button>
-            )}
+                <span className="enxoval-dropdown-label">
+                  {props.activeEnxoval?.name ?? "Selecione um enxoval"}
+                </span>
+                <ChevronDown size={16} aria-hidden="true" className={switcherOpen ? "is-open" : undefined} />
+              </button>
+              {switcherOpen && (
+                <div className="enxoval-dropdown-list" role="listbox" aria-label="Lista de enxovais">
+                  {props.enxovais.length > 0 ? (
+                    props.enxovais.map((item) => {
+                      const isActive = item.id === props.activeEnxoval?.id;
+                      const itemIsOwner = item.role === "owner";
+                      return (
+                        <div key={item.id} className={`enxoval-dropdown-row${isActive ? " is-active" : ""}`}>
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={isActive}
+                            className="enxoval-dropdown-option"
+                            disabled={props.busy}
+                            onClick={() => run(() => props.onSwitch(item.id))}
+                          >
+                            <span className="enxoval-dropdown-check" aria-hidden="true">
+                              {isActive && <Check size={14} />}
+                            </span>
+                            <span className="enxoval-dropdown-name">
+                              {item.name}
+                              {!itemIsOwner && <small> ({item.ownerName})</small>}
+                            </span>
+                          </button>
+                          {itemIsOwner && (
+                            <div className="enxoval-dropdown-actions">
+                              <button
+                                type="button"
+                                className="enxoval-dropdown-icon"
+                                aria-label={`Alterar nome de ${item.name}`}
+                                disabled={props.busy}
+                                onClick={() => run(() => props.onRenameEnxoval(item))}
+                              >
+                                <Pencil size={15} aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                className="enxoval-dropdown-icon is-danger"
+                                aria-label={`Excluir ${item.name}`}
+                                disabled={props.busy}
+                                onClick={() => run(() => props.onDelete(item))}
+                              >
+                                <Trash2 size={15} aria-hidden="true" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <p className="enxoval-dropdown-empty">Vamos começar seu primeiro enxoval?</p>
+                  )}
+                  {props.user.isGuest !== true && (
+                    <button
+                      type="button"
+                      className="enxoval-dropdown-create"
+                      disabled={props.busy}
+                      onClick={() => run(props.onCreate)}
+                    >
+                      <Plus size={16} aria-hidden="true" /> Criar novo enxoval
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </section>
           {hasEnxoval && props.onStoreMode && (
             <Button variant="brand" size="brand"

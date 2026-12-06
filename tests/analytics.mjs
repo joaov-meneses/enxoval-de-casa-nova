@@ -63,27 +63,23 @@ test('successful product actions only emit bounded metadata', () => {
 
 test('Nino unavailable, unrelated APIs and admin traffic produce no product events', () => {
   const s = sink();
-  recordApiSuccess(s, '/api/ai/recommend', 'POST', {}, { available: false });
+  recordApiSuccess(s, '/api/ai/assess-item', 'POST', {}, { available: false });
   recordApiSuccess(s, '/api/admin/users', 'GET', {}, { user: { id: 'admin' } });
   recordApiSuccess(s, '/api/catalog/search?q=private', 'GET', {}, {});
   assert.deepEqual(s.calls, []);
-  recordApiSuccess(s, '/api/ai/recommend', 'POST', {}, { available: true });
-  assert.deepEqual(s.calls, [['nino_used', { feature: 'recommend', outcome: 'none' }]]);
+  recordApiSuccess(s, '/api/ai/assess-item', 'POST', {}, { available: true });
+  assert.deepEqual(s.calls, [['nino_used', { feature: 'assess_item', outcome: 'none' }]]);
 });
 
 test('Nino outcomes use fixed vocabularies, never names from the answer', () => {
   const s = sink();
   recordApiSuccess(s, '/api/ai/assess-item', 'POST', { name: 'Private' }, { available: true, source: 'catalog', catalogItem: { name: 'Private' }, environment: null, redundancy: { overlapsWith: 'Private' } });
   recordApiSuccess(s, '/api/ai/assess-item', 'POST', {}, { available: true, source: 'jev', catalogItem: null, environment: { name: 'Private' }, redundancy: null });
-  recordApiSuccess(s, '/api/ai/recommend', 'POST', {}, { available: true, recommendation: { name: 'Private' } });
-  recordApiSuccess(s, '/api/ai/recommend', 'POST', {}, { available: true, recommendation: null, reason: 'complete' });
-  recordApiSuccess(s, '/api/ai/prioritize', 'POST', {}, { available: true, scores: [{ urgency: 3 }] });
+  recordApiSuccess(s, '/api/ai/assess-item', 'POST', {}, { available: true, source: 'catalog', catalogItem: { name: 'Private' }, environment: null, redundancy: null });
   assert.deepEqual(s.calls, [
     ['nino_used', { feature: 'assess_item', outcome: 'redundancy', source: 'catalog' }],
     ['nino_used', { feature: 'assess_item', outcome: 'environment', source: 'jev' }],
-    ['nino_used', { feature: 'recommend', outcome: 'recommended' }],
-    ['nino_used', { feature: 'recommend', outcome: 'complete' }],
-    ['nino_used', { feature: 'prioritize', outcome: 'scored' }],
+    ['nino_used', { feature: 'assess_item', outcome: 'catalog_match', source: 'catalog' }],
   ]);
   assert.equal(JSON.stringify(s.calls).includes('Private'), false);
 });

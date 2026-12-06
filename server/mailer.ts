@@ -44,9 +44,17 @@ export function appBaseUrl(): string | null {
       return null;
     }
   }
-  return isProductionServer()
-    ? null
-    : `http://localhost:${process.env.PORT ?? 3000}`;
+  if (isProductionServer()) return null;
+  const portlessUrl = process.env.PORTLESS_URL?.trim().replace(/\/+$/, "");
+  if (portlessUrl) {
+    try {
+      const url = new URL(portlessUrl);
+      if (["http:", "https:"].includes(url.protocol)) return portlessUrl;
+    } catch {
+      /* Segue para o fallback local com PORT. */
+    }
+  }
+  return `http://localhost:${process.env.PORT ?? 3000}`;
 }
 
 /**
@@ -244,6 +252,25 @@ Se não reconhece essa alteração, peça um novo link em "Esqueci minha senha" 
     "Sua senha foi alterada",
     `<p style="margin:0 0 16px;line-height:1.6">Olá, ${escapeHtml(input.name)}. A senha da sua conta acabou de ser alterada e as sessões abertas foram encerradas. Se foi você, não precisa fazer nada.</p>
 <p style="margin:0;line-height:1.6;font-size:14px;color:#6a5648">Se não reconhece essa alteração, peça um novo link em "Esqueci minha senha" na tela de login.</p>`,
+  );
+  return { to: input.to, subject, text, html };
+}
+
+export function googleLinkedEmail(input: {
+  to: string;
+  name: string;
+  googleEmail: string;
+}): MailMessage {
+  const subject = "Entrada com Google conectada ao seu Casa Mia";
+  const text = `Olá, ${input.name}.
+
+A conta Google (${input.googleEmail}) foi conectada ao seu acesso no Casa Mia. Se foi você, não precisa fazer nada.
+
+Se não reconhece essa conexão, acesse o seu perfil no Casa Mia para desconectar o Google e redefina sua senha em "Esqueci minha senha".`;
+  const html = layout(
+    "Conta Google conectada",
+    `<p style="margin:0 0 16px;line-height:1.6">Olá, ${escapeHtml(input.name)}. A conta Google (<strong>${escapeHtml(input.googleEmail)}</strong>) foi conectada ao seu acesso no Casa Mia. Se foi você, não precisa fazer nada.</p>
+<p style="margin:0;line-height:1.6;font-size:14px;color:#6a5648">Se não reconhece essa conexão, acesse o seu perfil no Casa Mia para desconectar o Google e redefina sua senha em "Esqueci minha senha".</p>`,
   );
   return { to: input.to, subject, text, html };
 }

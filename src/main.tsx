@@ -62,7 +62,7 @@ createRoot(document.getElementById('root')!, {
     <Suspense fallback={null}>
     {window.location.pathname === '/' ? (
       <LandingRoute />
-    ) : /^\/cha\/[^/]+\/?$/.test(window.location.pathname) ? (
+    ) : /^\/cha\/[^/]+(?:\/[^/]+)?\/?$/.test(window.location.pathname) ? (
       <HousewarmingPage />
     ) : /^\/admin(?:\/|$)/.test(window.location.pathname) ? (
       <AdminPage />

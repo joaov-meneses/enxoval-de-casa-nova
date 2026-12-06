@@ -21,7 +21,7 @@ Evite quando as tarefas dependem uma da outra ou editam os mesmos arquivos. Faç
 - Cada worktree precisa de `npm ci` na primeira vez.
 - Branch por agente: `agente/<slug>`. Uma branch só pode estar aberta em uma worktree; para testar outra, use `git checkout --detach <branch>`.
 - Banco: um só Postgres local (`npm run db:up`). Testes `*-db` em paralelo podem colidir; rode-os em série.
-- Porta do dev server: duas worktrees não sobem `npm run dev` ao mesmo tempo na mesma porta.
+- Porta do dev server: duas worktrees não sobem `npm run dev` ao mesmo tempo na porta `3000`. Para subir várias worktrees simultaneamente sem conflito de porta nem de HMR, use `npm run dev:portless` (ou `portless`), que atribui porta dinâmica e subdomínio próprio (`<branch>.casamia.localhost` ou o nome da pasta em detached HEAD).
 
 ## Stash
 

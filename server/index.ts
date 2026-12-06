@@ -3,6 +3,7 @@ import { startErrorTracking, captureServerError, stopErrorTracking } from './err
 import { logger, isProduction, stopPosthogLogs } from './logger.ts';
 import { startTrialNotifications } from './workers/trialNotifications.ts';
 import { startUserIpRetention } from './workers/userIpRetention.ts';
+import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +11,8 @@ import express from "express";
 import { createServer as createViteServer } from "vite";
 import { migrateDatabase } from "./migrations.ts";
 import { registerBillingWebhook } from "./billing.ts";
-import { registerApiRoutes } from "./routes.ts";
+import { registerApiRoutes, registerAuthenticatedHomeRedirect } from "./routes.ts";
+import { startDevGoogleCallbackRelay } from "./googleAuth.ts";
 import { startPriceTrackerScheduler } from "./workers/priceTrackerWorker.ts";
 import { startCatalogScheduler } from "./workers/catalogWorker.ts";
 import { startCatalogMarketScheduler } from './workers/catalogMarketWorker.ts';
@@ -25,7 +27,10 @@ import { startJobWatchdog } from './jobMonitor.ts';
 import { registerSeoRoutes, renderPageHtml } from './seo.ts';
 
 const app = express();
+const httpServer = createServer(app);
 const port = Number(process.env.PORT ?? 3000);
+// Sob portless, vincula apenas ao host de loopback informado; fora dele (ex.: Railway/LAN), escuta em 0.0.0.0.
+const host = process.env.PORTLESS_URL ? (process.env.HOST?.trim() || "127.0.0.1") : "0.0.0.0";
 startErrorTracking();
 
 app.set("trust proxy", 1);
@@ -57,8 +62,12 @@ startUserIpRetention();
 startFiscalInvoiceWorker();
 startWarrantyReminders();
 startJobWatchdog();
+// Evita que sessão autenticada abra ou volte para a página inicial pública (/), inclusive em dev.
+registerAuthenticatedHomeRedirect(app);
 // robots.txt, sitemap.xml e X-Robots-Tag das páginas privadas, antes dos arquivos estáticos.
 registerSeoRoutes(app);
+
+let stopDevGoogleRelay: () => Promise<void> = async () => {};
 
 if (isProduction) {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -70,13 +79,15 @@ if (isProduction) {
     res.type("html").send(renderPageHtml(indexHtml, req.path));
   });
 } else {
+  stopDevGoogleRelay = startDevGoogleCallbackRelay(port);
   const vite = await createViteServer({
     appType: "spa",
     server: {
       middlewareMode: true,
-      // Permite abrir o dev server por túnel (ex.: cloudflared) para testar no celular.
-      allowedHosts: [".trycloudflare.com"],
-      hmr: process.env.DISABLE_HMR !== "true",
+      // Permite abrir o dev server por túnel (ex.: cloudflared) e por subdomínios locais do portless.
+      allowedHosts: [".trycloudflare.com", ".localhost"],
+      // Anexa o WebSocket de HMR ao httpServer do Express para não colidir na porta padrão 24678 entre worktrees.
+      hmr: process.env.DISABLE_HMR === "true" ? false : { server: httpServer },
       watch:
         process.env.DISABLE_HMR === "true"
           ? null
@@ -97,12 +108,15 @@ if (isProduction) {
 app.use(captureServerError);
 app.use(httpErrorHandler);
 
-const httpServer = app.listen(port, "0.0.0.0", () => {
-  logger.info({ event: 'server.listening', port }, `Servidor rodando em http://localhost:${port}`);
-}).on('error', async err => {
-  logger.fatal({ event: 'server.listen.failed', err, port }, 'Não foi possível abrir a porta do servidor.');
+httpServer.on('error', async err => {
+  logger.fatal({ event: 'server.listen.failed', err, port, host }, 'Não foi possível abrir a porta do servidor.');
   await Promise.allSettled([stopPosthogLogs(), stopErrorTracking()]);
   process.exit(1);
+});
+
+httpServer.listen(port, host, () => {
+  const publicUrl = process.env.PORTLESS_URL?.trim() || `http://localhost:${port}`;
+  logger.info({ event: 'server.listening', port, host, url: publicUrl }, `Servidor rodando em ${publicUrl}`);
 });
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
@@ -113,7 +127,12 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     deadline.unref();
     httpServer.close(() => {
       clearTimeout(deadline);
-      void Promise.allSettled([stopPosthogLogs(), stopErrorTracking(), stopProductAnalytics()]).finally(() => process.exit(0));
+      void Promise.allSettled([
+        stopDevGoogleRelay(),
+        stopPosthogLogs(),
+        stopErrorTracking(),
+        stopProductAnalytics(),
+      ]).finally(() => process.exit(0));
     });
   });
 }

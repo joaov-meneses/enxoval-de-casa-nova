@@ -1,5 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
+const externalBaseUrl = process.env.PLAYWRIGHT_BASE_URL ?? process.env.PORTLESS_URL;
+
 export default defineConfig({
   testDir: "./tests",
   fullyParallel: false,
@@ -8,7 +10,7 @@ export default defineConfig({
   expect: { timeout: 5_000 },
   reporter: "list",
   use: {
-    baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000",
+    baseURL: externalBaseUrl ?? "http://localhost:3000",
     viewport: { width: 1440, height: 1000 },
     channel: process.platform === "win32" ? "msedge" : "chromium",
     trace: "retain-on-failure",
@@ -16,7 +18,7 @@ export default defineConfig({
     serviceWorkers: "block",
     screenshot: "only-on-failure",
   },
-  webServer: process.env.PLAYWRIGHT_BASE_URL ? undefined : {
+  webServer: externalBaseUrl ? undefined : {
     command: "npm run dev",
     url: "http://localhost:3000",
     reuseExistingServer: !process.env.CI,

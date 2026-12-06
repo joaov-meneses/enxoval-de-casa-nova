@@ -23,6 +23,7 @@ async function open(page: Page, path: string, size: { width: number; height: num
     ),
   );
   await page.route("**/api/bootstrap**", (route) => route.fulfill({ status: 401, json: { error: "Faça login." } }));
+  await page.route("**/api/auth/providers", (route) => route.fulfill({ status: 200, json: { google: false } }));
   await page.goto(path);
   await page.evaluate(() => document.fonts.ready);
   await expect(page.locator("h1")).toBeVisible();
@@ -40,6 +41,7 @@ test.describe("primeiro acesso com o aviso de cookies", () => {
       test(`${path} em ${size.width}x${size.height}: o aviso não cobre o botão de envio`, async ({ page }) => {
         await page.setViewportSize(size);
         await page.route("**/api/bootstrap**", (route) => route.fulfill({ status: 401, json: { error: "Faça login." } }));
+        await page.route("**/api/auth/providers", (route) => route.fulfill({ status: 200, json: { google: false } }));
         await page.goto(path);
         await page.evaluate(() => document.fonts.ready);
         await expect(page.locator("h1")).toBeVisible();
@@ -129,7 +131,7 @@ test.describe("layout em quatro tamanhos", () => {
 
 test.describe("aparência por faixa de tela", () => {
   for (const size of SIZES.filter((s) => isCompact(s.width))) {
-    test(`até 1023px: sem caixa azul e sem cartão em ${size.width}x${size.height}`, async ({ page }) => {
+    test(`até 1023px: sem caixa azul e com cartão 1B em ${size.width}x${size.height}`, async ({ page }) => {
       await open(page, "/login", size);
       const info = await page.evaluate(() => {
         const main = document.querySelector("main")!;
@@ -139,35 +141,20 @@ test.describe("aparência por faixa de tela", () => {
         const door = getComputedStyle(document.querySelector(".auth-door")!);
         const card = getComputedStyle(document.querySelector(".auth-card")!);
         const shell = getComputedStyle(main);
-        const form = document.querySelector("form")!.getBoundingClientRect();
-        const arch = document.querySelector(".auth-nino-arch")!;
-        const nino = document.querySelector<HTMLElement>(".auth-nino")!.getBoundingClientRect();
         return {
           blue,
           doorBg: door.backgroundColor,
           doorShadow: door.boxShadow,
           cardBg: card.backgroundColor,
-          cardShadow: card.boxShadow,
           shellBg: shell.backgroundColor,
-          formWidth: form.width,
-          archDisplay: getComputedStyle(arch).display,
-          ninoWidth: nino.width,
         };
       });
       expect(info.blue).toBe(0);
       expect(info.doorBg).toBe("rgba(0, 0, 0, 0)");
       expect(info.doorShadow).toBe("none");
-      expect(info.cardBg).toBe("rgba(0, 0, 0, 0)");
-      expect(info.cardShadow).toBe("none");
+      expect(info.cardBg).not.toBe("rgba(0, 0, 0, 0)");
       expect(info.shellBg, "fundo opaco esconde os arcos do fundo").not.toBe("rgba(0, 0, 0, 0)");
-      expect(Math.abs(info.formWidth - (size.width - 40))).toBeLessThanOrEqual(1);
-      if (size.height <= 600) {
-        expect(info.archDisplay).toBe("none");
-      } else {
-        expect(info.archDisplay).not.toBe("none");
-        expect(Math.abs(info.ninoWidth - 72)).toBeLessThanOrEqual(2);
-        await expect(page.locator(".auth-nino")).toBeVisible();
-      }
+      await expect(page.locator(".auth-nino-inline")).toBeVisible();
     });
   }
 
@@ -183,13 +170,13 @@ test.describe("aparência por faixa de tela", () => {
         shell: getComputedStyle(document.querySelector("main")!).backgroundColor,
       };
     });
-    expect(info.radius).toBe("999px");
+    expect(info.radius).toBe("48px");
     // A borda é de 1,5px no CSS; a 1x de densidade o navegador a arredonda para 1px no valor calculado.
     expect(["1px", "1.5px"]).toContain(info.border);
     expect(info.borderColor).toBe("rgb(216, 201, 179)");
     expect(info.bg).not.toBe("rgb(36, 75, 102)");
     expect(info.shell).toBe("rgba(0, 0, 0, 0)");
-    await expect(page.locator(".auth-nino")).toBeVisible();
+    await expect(page.locator(".auth-nino-inline")).toBeVisible();
   });
 });
 
@@ -204,18 +191,18 @@ test.describe("troca entre entrar e criar conta", () => {
       const before = await top();
 
       await page.getByRole("link", { name: "Criar conta", exact: true }).click();
-      await expect(page.getByRole("heading", { level: 1, name: "Crie sua conta." })).toBeFocused();
+      await expect(page.getByRole("heading", { level: 1, name: "Sua casa começa aqui." })).toBeFocused();
       await expect(page).toHaveURL(/\/cadastro$/);
-      await expect(page).toHaveTitle("Crie sua conta | Casa Mia");
+      await expect(page).toHaveTitle("Sua casa começa aqui | Casa Mia");
       await expect(page.getByLabel("Seu e-mail")).toHaveValue("pessoa@exemplo.com");
       expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(0.5);
       expect(await page.getByRole("tab").count()).toBe(0);
 
       await page.getByLabel("Seu e-mail").fill("outra@exemplo.com");
-      await page.getByRole("link", { name: "Entre por aqui" }).click();
-      await expect(page.getByRole("heading", { level: 1, name: "Entre, a casa é sua." })).toBeFocused();
+      await page.getByRole("link", { name: "Entrar", exact: true }).click();
+      await expect(page.getByRole("heading", { level: 1, name: "Que bom te rever." })).toBeFocused();
       await expect(page).toHaveURL(/\/login$/);
-      await expect(page).toHaveTitle("Entre, a casa é sua | Casa Mia");
+      await expect(page).toHaveTitle("Que bom te rever | Casa Mia");
       await expect(page.getByLabel("Seu e-mail")).toHaveValue("outra@exemplo.com");
       await expect(page.getByLabel("Sua senha", { exact: true })).toHaveValue("");
       expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(0.5);
@@ -224,8 +211,8 @@ test.describe("troca entre entrar e criar conta", () => {
 
   test("/cadastro abre direto no modo de criar conta", async ({ page }) => {
     await open(page, "/cadastro");
-    await expect(page.getByRole("heading", { level: 1, name: "Crie sua conta." })).toBeVisible();
-    await expect(page).toHaveTitle("Crie sua conta | Casa Mia");
+    await expect(page.getByRole("heading", { level: 1, name: "Sua casa começa aqui." })).toBeVisible();
+    await expect(page).toHaveTitle("Sua casa começa aqui | Casa Mia");
     await expect(page.getByRole("button", { name: "Criar minha conta" })).toBeVisible();
   });
 
@@ -233,7 +220,7 @@ test.describe("troca entre entrar e criar conta", () => {
     await open(page, "/login");
     await expect(page.getByRole("link", { name: "Criar conta", exact: true })).toHaveAttribute("href", "/cadastro");
     await page.goto("/cadastro");
-    await expect(page.getByRole("link", { name: "Entre por aqui" })).toHaveAttribute("href", "/login");
+    await expect(page.getByRole("link", { name: "Entrar", exact: true })).toHaveAttribute("href", "/login");
   });
 });
 
@@ -243,7 +230,7 @@ test.describe("teclado e alvos de toque", () => {
     const link = page.getByRole("link", { name: "Criar conta", exact: true });
     await link.focus();
     await page.keyboard.press("Enter");
-    const heading = page.getByRole("heading", { level: 1, name: "Crie sua conta." });
+    const heading = page.getByRole("heading", { level: 1, name: "Sua casa começa aqui." });
     await expect(heading).toBeFocused();
     const style = await heading.evaluate((el) => {
       const s = getComputedStyle(el);
@@ -300,7 +287,7 @@ test.describe("teclado e alvos de toque", () => {
       expect(field).toEqual({ height: 48, radius: "10px" });
 
       await page.goto("/cadastro");
-      const toLogin = await page.getByRole("link", { name: "Entre por aqui" }).boundingBox();
+      const toLogin = await page.getByRole("link", { name: "Entrar", exact: true }).boundingBox();
       expect(toLogin!.width).toBeGreaterThanOrEqual(44);
       expect(toLogin!.height).toBeGreaterThanOrEqual(44);
       const toggle = await page.getByRole("button", { name: "Mostrar senha" }).boundingBox();
@@ -562,13 +549,33 @@ test.describe("cadastro", () => {
     });
   }
 
-  test("textos, aviso de cobrança e texto legal colado ao botão", async ({ page }) => {
+  test("textos do cabeçalho em uma linha e texto legal colado ao botão", async ({ page }) => {
+    for (const route of ["/login", "/cadastro"] as const) {
+      await open(page, route, { width: 375, height: 667 });
+      const lines = await page.evaluate(() => {
+        const h1 = document.querySelector(".auth-heading-1b-copy h1");
+        const p = document.querySelector(".auth-heading-1b-copy p");
+        if (!h1 || !p) return null;
+        const h1Line = parseFloat(getComputedStyle(h1).lineHeight);
+        const pLine = parseFloat(getComputedStyle(p).lineHeight);
+        return {
+          h1Height: h1.getBoundingClientRect().height,
+          h1Line,
+          pHeight: p.getBoundingClientRect().height,
+          pLine,
+        };
+      });
+      expect(lines).not.toBeNull();
+      expect(lines!.h1Height).toBeLessThanOrEqual(lines!.h1Line * 1.45);
+      expect(lines!.pHeight).toBeLessThanOrEqual(lines!.pLine * 1.45);
+    }
+
     await open(page, "/cadastro");
-    const h1 = page.getByRole("heading", { level: 1, name: "Crie sua conta." });
+    const h1 = page.getByRole("heading", { level: 1, name: "Sua casa começa aqui." });
     await expect(h1).toBeVisible();
     expect(await h1.innerText()).not.toMatch(/gr[áa]tis/i);
     await expect(
-      page.getByText("Depois você escolhe: Passe de R$ 99 ou Mensal com 2 dias grátis, com cartão.", { exact: true }),
+      page.getByText("Tudo no lugar certo com o Nino.", { exact: true }),
     ).toBeVisible();
 
     const legal = page.locator(".auth-legal");
@@ -594,7 +601,7 @@ test.describe("cadastro", () => {
     const adjacent = await legal.evaluate((el) => el.nextElementSibling?.matches("button[type=submit]") ?? false);
     expect(adjacent).toBe(true);
 
-    expect(await page.getByRole("link", { name: "Entre por aqui" }).innerText()).not.toMatch(/gr[áa]tis/i);
+    expect(await page.getByRole("link", { name: "Entrar", exact: true }).innerText()).not.toMatch(/gr[áa]tis/i);
   });
 
   test("o login não tem aviso de teste nem a palavra grátis no link de troca", async ({ page }) => {
@@ -603,7 +610,6 @@ test.describe("cadastro", () => {
     const link = page.getByRole("link", { name: "Criar conta", exact: true });
     await expect(link).toBeVisible();
     expect(await link.innerText()).not.toMatch(/gr[áa]tis/i);
-    await expect(page.getByText("Ainda não tem conta?")).toBeVisible();
   });
 });
 
@@ -685,7 +691,7 @@ test.describe("contraste", () => {
     test(`cadastro em ${size.width}px: aviso, legal e links com 4,5:1`, async ({ page }) => {
       await open(page, "/cadastro", size);
       await installContrast(page);
-      for (const selector of [".auth-billing span", ".auth-legal", ".auth-legal a", ".auth-hint", ".auth-switch-link", ".auth-optin span"]) {
+      for (const selector of [".auth-heading-1b-copy p", ".auth-legal", ".auth-legal a", ".auth-hint", ".auth-switch-link", ".auth-optin span"]) {
         expect(await text(page, selector), selector).toBeGreaterThanOrEqual(4.5);
       }
     });
@@ -699,7 +705,7 @@ test.describe("movimento reduzido", () => {
     const held = holdRequest(page, "**/api/auth/login");
     await held.ready;
     const css = await page.evaluate(() => ({
-      nino: getComputedStyle(document.querySelector(".auth-nino")!).animationName,
+      nino: getComputedStyle(document.querySelector(".auth-nino-inline")!).animationName,
       input: getComputedStyle(document.querySelector("#auth-email")!).transitionDuration,
       back: getComputedStyle(document.querySelector(".auth-back svg")!).transitionDuration,
     }));
@@ -772,4 +778,187 @@ test.describe("telas que compartilham .auth-form", () => {
     expect(await read()).toEqual(before);
     expect(before.margin).toBe("0px");
   });
+});
+
+
+test.describe("autenticação com Google", () => {
+  const GOOGLE_SIZES = [
+    { width: 320, height: 568 },
+    { width: 375, height: 667 },
+    { width: 425, height: 800 },
+    { width: 1366, height: 768 },
+  ] as const;
+
+  async function openWithGoogle(page: Page, path: string, size: { width: number; height: number }) {
+    await page.setViewportSize(size);
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "casamia:consent",
+        JSON.stringify({ analytics: false, marketing: false, version: "2026-10", decidedAt: new Date().toISOString() }),
+      ),
+    );
+    await page.route("**/api/bootstrap**", (route) => route.fulfill({ status: 401, json: { error: "Faça login." } }));
+    await page.route("**/api/auth/providers", (route) => route.fulfill({ status: 200, json: { google: true } }));
+    await page.goto(path);
+    await page.evaluate(() => document.fonts.ready);
+  }
+
+  for (const path of ["/login", "/cadastro"] as const) {
+    for (const size of GOOGLE_SIZES) {
+      test(`${path} em ${size.width}x${size.height} exibe Google acima do formulário, sem quebra nem contraste baixo`, async ({ page }) => {
+        await openWithGoogle(page, path, size);
+        const googleBtn = page.getByRole("button", { name: "Continuar com Google" });
+        const divider = page.locator(".auth-divider");
+        const form = page.locator("form.auth-form");
+        const submitBtn = form.locator("button[type=submit]");
+
+        await expect(googleBtn).toBeVisible();
+        await expect(divider).toBeVisible();
+        await expect(divider).toHaveText("ou");
+        await expect(submitBtn).toBeVisible();
+
+        // Sem rolagem horizontal
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+
+        // Botão Google fica acima do <form> e tem área de toque >= 44px
+        const geometry = await page.evaluate(() => {
+          const btn = document.querySelector(".auth-google-button")!;
+          const div = document.querySelector(".auth-divider")!;
+          const fm = document.querySelector("form.auth-form")!;
+          const sub = fm.querySelector("button[type=submit]")!;
+          const card = document.querySelector(".auth-card")!;
+          const toRgb = (cssColor: string) => {
+            const canvas = document.createElement("canvas");
+            canvas.width = 1;
+            canvas.height = 1;
+            const ctx = canvas.getContext("2d")!;
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, 1, 1);
+            ctx.fillStyle = cssColor;
+            ctx.fillRect(0, 0, 1, 1);
+            const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+            return [r, g, b] as const;
+          };
+          const relLum = ([r, g, b]: readonly [number, number, number]) => {
+            const chan = [r, g, b].map((c) => {
+              const s = c / 255;
+              return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+            });
+            return 0.2126 * chan[0] + 0.7152 * chan[1] + 0.0722 * chan[2];
+          };
+          const ratio = (a: string, b: string) => {
+            const l1 = relLum(toRgb(a));
+            const l2 = relLum(toRgb(b));
+            const hi = Math.max(l1, l2);
+            const lo = Math.min(l1, l2);
+            return (hi + 0.05) / (lo + 0.05);
+          };
+
+          const csBtn = getComputedStyle(btn);
+          const csCard = getComputedStyle(card);
+          const btnRect = btn.getBoundingClientRect();
+          const divRect = div.getBoundingClientRect();
+          const fmRect = fm.getBoundingClientRect();
+          const subRect = sub.getBoundingClientRect();
+          return {
+            btnBottom: btnRect.bottom,
+            btnHeight: btnRect.height,
+            divBottom: divRect.bottom,
+            formTop: fmRect.top,
+            submitBottom: subRect.bottom,
+            textContrast: ratio(csBtn.color, csBtn.backgroundColor),
+            borderContrast: ratio(csBtn.borderTopColor, csCard.backgroundColor),
+          };
+        });
+
+        expect(geometry.btnHeight).toBeGreaterThanOrEqual(44);
+        expect(geometry.btnBottom).toBeLessThanOrEqual(geometry.divBottom);
+        expect(geometry.divBottom).toBeLessThanOrEqual(geometry.formTop + 1);
+        expect(geometry.textContrast).toBeGreaterThanOrEqual(4.5);
+        expect(geometry.borderContrast).toBeGreaterThanOrEqual(3);
+
+        // Anel de foco inset visível por teclado
+        await googleBtn.focus();
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Shift+Tab");
+        const focusStyle = await googleBtn.evaluate((el) => {
+          const s = getComputedStyle(el);
+          return { outlineStyle: s.outlineStyle, boxShadow: s.boxShadow };
+        });
+        expect(focusStyle.outlineStyle).toBe("none");
+        expect(focusStyle.boxShadow).toContain("inset");
+
+        if (size.width === 1366) {
+          expect(geometry.btnBottom).toBeLessThanOrEqual(size.height);
+          expect(geometry.submitBottom).toBeLessThanOrEqual(size.height);
+        }
+        if (path === "/login" && (size.width === 375 || size.width === 425)) {
+          expect(geometry.btnBottom).toBeLessThanOrEqual(size.height);
+          expect(geometry.submitBottom).toBeLessThanOrEqual(size.height);
+        }
+
+        if (path === "/login") {
+          const legal = page.locator(".auth-google-legal");
+          await expect(legal).toBeVisible();
+          await expect(legal.getByRole("link", { name: "Termos de Uso" })).toHaveAttribute("href", "/termos");
+          await expect(legal.getByRole("link", { name: "Política de Privacidade" })).toHaveAttribute("href", "/privacidade");
+        }
+      });
+    }
+  }
+
+  test("/login e /cadastro iniciam OAuth com payload certo e evitam clique duplo", async ({ page }) => {
+    for (const [path, expectedPayload] of [
+      ["/login", { mode: "login" }],
+      ["/cadastro", { mode: "register", emailMarketing: false }],
+    ] as const) {
+      await openWithGoogle(page, path, { width: 375, height: 667 });
+      const bodies: unknown[] = [];
+      await page.route("**/api/auth/google/start", async (route) => {
+        bodies.push(route.request().postDataJSON());
+        await new Promise((r) => setTimeout(r, 120));
+        await route.fulfill({ status: 200, json: { url: `${path}#oauth-started` } });
+      });
+
+      const googleBtn = page.locator(".auth-google-button");
+      await googleBtn.click();
+      await expect(page.getByRole("button", { name: "Conectando com o Google…" })).toHaveAttribute("aria-disabled", "true");
+      // Segundo clique durante o envio deve ser ignorado
+      await googleBtn.click({ force: true });
+      await expect(page).toHaveURL(new RegExp(`${path}#oauth-started$`));
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0]).toMatchObject(expectedPayload);
+    }
+  });
+
+  test("exibe mensagens amigáveis para ?auth_error e limpa o parâmetro da URL", async ({ page }) => {
+    await openWithGoogle(page, "/login?auth_error=cancelled", { width: 375, height: 667 });
+    await expect(page.getByRole("alert")).toContainText("Você cancelou a entrada com o Google");
+    await expect(page).toHaveURL(/\/login$/);
+
+    await openWithGoogle(page, "/cadastro?auth_error=unverified_email", { width: 375, height: 667 });
+    await expect(page.getByRole("alert")).toContainText("O e-mail da sua conta Google ainda não foi confirmado pelo Google");
+    await expect(page).toHaveURL(/\/cadastro$/);
+  });
+
+  for (const path of ["/login", "/cadastro"] as const) {
+    for (const size of [{ width: 375, height: 667 }, { width: 320, height: 568 }]) {
+      test(`${path} com Google em ${size.width}x${size.height}: aviso de cookies não cobre o botão de envio`, async ({ page }) => {
+        await page.setViewportSize(size);
+        await page.route("**/api/bootstrap**", (route) => route.fulfill({ status: 401, json: { error: "Faça login." } }));
+        await page.route("**/api/auth/providers", (route) => route.fulfill({ status: 200, json: { google: true } }));
+        await page.goto(path);
+        await page.evaluate(() => document.fonts.ready);
+        await expect(page.locator("h1")).toBeVisible();
+        test.skip((await page.locator(".consent-banner").count()) === 0, "build sem chave de análise: o aviso não aparece");
+        const submit = page.locator("form button[type=submit]");
+        await submit.scrollIntoViewIfNeeded();
+        const overlap = await submit.evaluate((el) => {
+          const banner = document.querySelector(".consent-banner")!;
+          return el.getBoundingClientRect().bottom > banner.getBoundingClientRect().top + 1;
+        });
+        expect(overlap).toBe(false);
+      });
+    }
+  }
 });

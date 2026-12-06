@@ -377,15 +377,6 @@ export function WorkspaceOverview({
         {!!purchasePlan?.budgetConflicts.length && <p>Há compras acima do seu orçamento mensal para revisar.</p>}
         <Button variant="brand" size="brand" className="button button-outline" onClick={onPlanning}>Ver planejamento</Button>
       </section>}
-      {/* Na lista, o título do ambiente já orienta: a frase de boas-vindas fica só em Meu Lar. */}
-      {view === "overview" && (
-        <div className="workspace-welcome">
-          <div>
-            <h2>Seu lar está ganhando forma.</h2>
-            <p>Um olhar sobre tudo o que vocês já construíram.</p>
-          </div>
-        </div>
-      )}
       <SavingsThermometer items={statsItems} allItems={items} />
       <p className="stats-scope">
         {scope ? (

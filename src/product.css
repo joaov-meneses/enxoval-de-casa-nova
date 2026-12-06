@@ -1524,6 +1524,48 @@ input[type="search"]:focus-visible {
 .account-access-card > p { color: color-mix(in oklab, var(--cm-bg) 30%, var(--cm-text)); line-height: 1.7; font-size: 14px; }
 .account-access-card .auth-form { margin-top: 28px; }
 .account-access-card .auth-form > .button { width: 100%; min-height: 48px; }
+.account-access-card .auth-google-block { margin-top: 22px; }
+.account-access-card .auth-google-block + .auth-form { margin-top: 14px; }
+.account-access-card .auth-google-button {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--cm-text);
+  background: color-mix(in oklab, var(--cm-bg) 45%, #fff);
+  border: 1px solid color-mix(in oklab, var(--cm-sand) 60%, var(--cm-text));
+  border-radius: 10px;
+}
+.account-access-card .auth-google-button:hover:not([aria-disabled="true"]) {
+  background: color-mix(in oklab, var(--cm-sand) 24%, var(--cm-bg));
+  border-color: var(--cm-text);
+}
+.account-access-card .auth-google-button:focus-visible {
+  border-color: var(--cm-primary-dark);
+  box-shadow: inset 0 0 0 2px var(--cm-primary-dark);
+  outline: none;
+}
+.account-access-card .auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: color-mix(in oklab, var(--cm-bg) 30%, var(--cm-text));
+}
+.account-access-card .auth-divider::before,
+.account-access-card .auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: color-mix(in oklab, var(--cm-sand) 55%, var(--cm-bg));
+}
 .account-identity { margin-top: 18px; font-size: 14px; color: var(--cm-primary-dark); overflow-wrap: anywhere; }
 .account-password-hint { font-size: 13px; color: color-mix(in oklab, var(--cm-bg) 30%, var(--cm-text)); line-height: 1.6; }
 .account-signout {
@@ -1768,6 +1810,131 @@ input[type="search"]:focus-visible {
   font-size: 13px;
   color: color-mix(in oklab, var(--cm-bg) 24%, var(--cm-text));
   margin: 10px 0 0;
+}
+.enxoval-dropdown {
+  display: grid;
+  gap: 8px;
+}
+.enxoval-dropdown-trigger {
+  width: 100%;
+  justify-content: space-between;
+}
+.enxoval-dropdown-trigger svg.is-open {
+  transform: rotate(180deg);
+}
+.enxoval-dropdown-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.enxoval-dropdown-list {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid color-mix(in oklab, var(--cm-sand) 58%, #fff);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 20px -12px rgba(47, 42, 38, 0.25);
+}
+.enxoval-dropdown-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 9px;
+  padding-right: 2px;
+}
+.enxoval-dropdown-row.is-active {
+  background: color-mix(in oklab, var(--cm-primary) 9%, #fff);
+}
+.enxoval-dropdown-option {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--cm-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.enxoval-dropdown-option:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--cm-sand) 24%, #fff);
+}
+.enxoval-dropdown-check {
+  width: 16px;
+  flex: none;
+  color: var(--cm-primary-dark);
+  display: grid;
+  place-items: center;
+}
+.enxoval-dropdown-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.enxoval-dropdown-name small {
+  font-weight: 400;
+  color: color-mix(in oklab, var(--cm-bg) 28%, var(--cm-text));
+}
+.enxoval-dropdown-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.enxoval-dropdown-icon {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: color-mix(in oklab, var(--cm-bg) 22%, var(--cm-text));
+  cursor: pointer;
+}
+.enxoval-dropdown-icon:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--cm-sand) 34%, #fff);
+  color: var(--cm-text);
+}
+.enxoval-dropdown-icon.is-danger:hover:not(:disabled) {
+  background: color-mix(in oklab, #dc2626 12%, #fff);
+  color: #b91c1c;
+}
+.enxoval-dropdown-empty {
+  margin: 0;
+  padding: 8px;
+}
+.enxoval-dropdown-create {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  margin-top: 2px;
+  border: 0;
+  border-top: 1px solid color-mix(in oklab, var(--cm-sand) 44%, #fff);
+  border-radius: 0 0 8px 8px;
+  background: transparent;
+  color: var(--cm-primary-dark);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.enxoval-dropdown-create:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--cm-primary) 9%, #fff);
 }
 .workspace-menu-create {
   display: flex;

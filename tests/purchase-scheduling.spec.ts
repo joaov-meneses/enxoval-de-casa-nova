@@ -8,8 +8,8 @@ async function setup(page: Page, options: { role?: string; moveDate?: string | n
   const user = { id: 'owner', name: 'Ana', email: 'ana@example.invalid', plan: 'monthly', isGuest: false, onboardingCompleted: true };
   const categories = [{ id: 'kitchen', name: 'Cozinha', sortOrder: 0 }];
   let items: any[] = [
-    { id: 'fridge', name: 'Geladeira', priceCents: 20000, priority: 'essential', priceCategory: 4, timing: null },
-    { id: 'organizer', name: 'Organizador de talheres', priceCents: 8000, priority: 'optional', priceCategory: 1, timing: null,
+    { id: 'fridge', name: 'Geladeira', priceCents: 20000, priority: 'essential', priceCategory: 4, timing: null, aiUrgency: 8, aiUrgencyConfidence: .95 },
+    { id: 'organizer', name: 'Organizador de talheres', priceCents: 8000, priority: 'optional', priceCategory: 1, timing: null, aiUrgency: 1, aiUrgencyConfidence: .95,
       catalog: { priority: 'optional', priceCategory: 1, timing: null, leadTimeWeeks: 0,
         priceRange: { p10: 7000, p50: 10000, p90: 12000, samples: 8, source: 'serpapi', region: '', updatedAt: '2026-10-24T12:00:00Z' } } },
   ].map(item => ({ ...item, categoryId: 'kitchen', category: 'Cozinha', status: 'researching', checked: false,
@@ -21,11 +21,6 @@ async function setup(page: Page, options: { role?: string; moveDate?: string | n
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/bootstrap') return route.fulfill({ json: { user, enxovais: [home], activeEnxoval: home, categories, items, members: [] } });
     if (path === '/api/billing/status') return route.fulfill({ json: { available: true, plan: 'monthly', status: 'active', accessAllowed: true, isOwner: true, trialUsed: true, trialNotice: null } });
-    if (path === '/api/ai/status') return route.fulfill({ json: { enabled: true } });
-    if (path.includes('/prioritize')) {
-      items = items.map(item => ({ ...item, aiUrgency: item.id === 'fridge' ? 8 : 1, aiUrgencyConfidence: .95 }));
-      return route.fulfill({ json: { available: true, categoryId: 'kitchen', scores: items.map(item => ({ id: item.id, urgency: item.aiUrgency, confidence: .95 })), inferred: 2, cached: 0, unscored: 0 } });
-    }
     if (path.startsWith('/api/items/') && route.request().method() === 'PATCH') {
       const data = route.request().postDataJSON(); patches.push(data);
       if (failNext) { failNext = false; return route.fulfill({ status: 500, json: { error: 'Não foi possível salvar. Tente novamente.' } }); }
@@ -99,11 +94,9 @@ for (const [size, width, height] of [['S', 320, 568], ['M', 375, 667], ['L', 425
     const budget = page.getByLabel('Quanto você pode destinar à casa por mês?', { exact: true });
     await budget.fill('50000'); await budget.press('Enter');
     await expect(budget).toHaveValue(/500,00/);
-    await page.getByRole('button', { name: 'Ver os itens prioritários', exact: true }).click();
-    const ranking = page.locator('.pp-nino-ranking');
-    await expect(ranking).toBeVisible();
-    const date = await ranking.locator('li').filter({ hasText: 'Geladeira' }).locator('.pp-nino-urgency').innerText();
-    await expect(before.locator('.pp-row').filter({ hasText: 'Geladeira' }).locator('.pp-row-week')).toContainText(date);
+    await expect(page.locator('.pp-nino')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Ajuda do Nino' })).toHaveCount(0);
+    const date = (await before.locator('.pp-row').filter({ hasText: 'Geladeira' }).locator('.pp-row-week .pp-hint').innerText()).trim();
 
     await page.locator('.mobile-bottom-nav').getByRole('button', { name: /Meu enxoval/ }).click();
     const when = page.getByRole('button', { name: 'Quando comprar Geladeira', exact: true });

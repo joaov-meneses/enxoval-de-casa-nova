@@ -153,7 +153,7 @@ export function SubscriptionAccess({ children, userId, enxovalId, onChanged, onL
   if (!status) return <WorkspaceLoading error={verificationError} retrying={checking} onRetry={() => retryVerification.current()} onLogout={onLogout} />;
   if (!allowed) return <main className="subscription-page"><section className="subscription-card">
     <div className="subscription-brand-row">
-      <a href="/" aria-label="Casa Mia, página inicial"><Brand /></a>
+      <span><Brand /></span>
       {onLogout && <Button variant="brand" size="brand" type="button" className="subscription-signout" aria-label="Sair da conta" onClick={onLogout}>Sair</Button>}
     </div>
     <>

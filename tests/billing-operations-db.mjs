@@ -1,8 +1,11 @@
 // Integração PostgreSQL em schema descartável; não acessa Stripe, Railway ou e-mail reais.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import pg from 'pg';
-import { checkBilling, listBillingCases, reviewBillingCase, REQUIRED_BILLING_EVENTS } from '../server/billingOperations.ts';
+import { checkBilling, listBillingCases, reviewBillingCase, recordRefundEvent, cancelFiscalInvoice, substituteFiscalInvoice, REQUIRED_BILLING_EVENTS } from '../server/billingOperations.ts';
+import { runFiscalInvoices } from '../server/fiscal/service.ts';
 import { getPool } from '../server/database.ts';
 import { migrateDatabase } from '../server/migrations.ts';
 
@@ -90,6 +93,74 @@ try {
   assert.equal(mismatch.environment.modeMatches, false); assert(mismatch.prices.every(price => !price.valid));
   delete process.env.STRIPE_PORTAL_CONFIGURATION_ID;
   assert.equal((await checkBilling(fake)).portal.found, false);
+
+  // Fluxo de exceções fiscais: pré-emissão bloqueada por estorno, cancelamento na SEFIN, rejeição por prazo e substituição.
+  const tax = { cnpj:'04252011000110',municipio:'2905701',municipioPrestacao:'2905701',serie:'40000',primeiroNumero:'1',
+    opSimpNac:'3',regApTribSN:'1',regEspTrib:'0',cTribNac:'010701',descricao:'Teste',tribISSQN:'1',tpRetISSQN:'1',pTotTribSN:'6.00' };
+  let cancelMode = 'ok';
+  const sefin = createServer((req, res) => {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => {
+      res.setHeader('content-type', 'application/json');
+      if (req.method === 'GET' && req.url?.endsWith('/eventos')) { res.statusCode = 404; return res.end(JSON.stringify({ erros: [{ Codigo: 'E404' }] })); }
+      if (req.method === 'POST' && req.url?.endsWith('/eventos')) {
+        if (cancelMode === 'reject') { res.statusCode = 400; return res.end(JSON.stringify({ erros: [{ Codigo: 'E_PRAZO', Descricao: 'Prazo expirado' }] })); }
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const xml = gunzipSync(Buffer.from(body.pedidoRegistroEventoXmlGZipB64, 'base64')).toString('utf8');
+        res.statusCode = 201;
+        return res.end(JSON.stringify({ nProt: 'PROT_999', eventoXmlGZipB64: gzipSync(Buffer.from(xml)).toString('base64') }));
+      }
+      res.statusCode = 404; res.end('{}');
+    });
+  });
+  await new Promise(resolve => sefin.listen(0, '127.0.0.1', resolve));
+  try {
+    const port = sefin.address().port;
+    Object.assign(process.env, {
+      NFSE_NACIONAL_ENABLED: 'true', NFSE_NACIONAL_ENVIRONMENT: 'homologacao', NFSE_NACIONAL_ISSUER_ENABLED: 'true',
+      NFSE_NACIONAL_CERT_PATH: 'tests/fixtures/nfse/test-cert.pem', NFSE_NACIONAL_KEY_PATH: 'tests/fixtures/nfse/test-key.pem',
+      NFSE_NACIONAL_ALLOW_LOCAL_SIMULATION: 'true', NFSE_NACIONAL_BASE_URL: `http://127.0.0.1:${port}`,
+      NFSE_NACIONAL_REQUIRE_ADDRESS: 'false', NFSE_NACIONAL_TAX_CONFIG: JSON.stringify(tax),
+      NFSE_NACIONAL_ISSUE_ON: 'payment_confirmed', NFSE_NACIONAL_ACCOUNTING_REFERENCE: 'Orientação teste',
+      NFSE_NACIONAL_CANCEL_ON_REFUND: 'auto',
+    });
+    const nowSec = Math.floor(Date.now() / 1000);
+    await recordRefundEvent(db, { id: 'evt_full_ref', object: 'event', type: 'charge.refunded', created: nowSec, livemode: false,
+      data: { object: { id: 'ch_full_ref', object: 'charge', payment_intent: 'pi_pre_cancel', currency: 'brl', amount: 8900, amount_refunded: 8900, refunded: true } } });
+    const preId = randomUUID();
+    await db.query(`INSERT INTO fiscal_invoices (id, source_id, reference, environment, amount_cents, currency, plan, provider, status, competence, issue_at, payment_intent_id)
+      VALUES ($1, 'cs_pre_cancel', 'ref_pre_cancel', 'homologacao', 8900, 'brl', 'pass', 'national', 'pending', '2026-10-01', now(), 'pi_pre_cancel')`, [preId]);
+    const authId = randomUUID(); const authKey = '2'.repeat(50);
+    await db.query(`INSERT INTO fiscal_invoices (id, source_id, reference, environment, amount_cents, currency, plan, provider, status, access_key, number, competence, issue_at)
+      VALUES ($1, 'in_auth_cancel', 'ref_auth_cancel', 'homologacao', 2990, 'brl', 'monthly', 'national', 'authorized', $2, '10', '2026-10-01', now())`, [authId, authKey]);
+    await cancelFiscalInvoice(authId, '2', 'Cancelamento operacional por solicitação do cliente');
+    const summary = await runFiscalInvoices();
+    assert.equal(summary.cancelled, 2);
+    assert.equal((await db.query('SELECT status, cancellation_code FROM fiscal_invoices WHERE id=$1', [preId])).rows[0].status, 'cancelled');
+    const cancelledRow = (await db.query('SELECT status, cancellation_protocol, cancellation_xml FROM fiscal_invoices WHERE id=$1', [authId])).rows[0];
+    assert.equal(cancelledRow.status, 'cancelled');
+    assert.equal(cancelledRow.cancellation_protocol, 'PROT_999');
+    assert.match(cancelledRow.cancellation_xml, /<e101101>/);
+
+    const rejId = randomUUID(); const rejKey = '3'.repeat(50);
+    await db.query(`INSERT INTO fiscal_invoices (id, source_id, reference, environment, amount_cents, currency, plan, provider, status, access_key, number, competence, issue_at)
+      VALUES ($1, 'in_rej_cancel', 'ref_rej_cancel', 'homologacao', 2990, 'brl', 'monthly', 'national', 'authorized', $2, '11', '2026-10-01', now())`, [rejId, rejKey]);
+    cancelMode = 'reject';
+    await cancelFiscalInvoice(rejId, '1', 'Tentativa de cancelamento fora do prazo municipal');
+    await runFiscalInvoices();
+    const rejRow = (await db.query('SELECT status, error_code FROM fiscal_invoices WHERE id=$1', [rejId])).rows[0];
+    assert.equal(rejRow.status, 'authorized');
+    assert.equal(rejRow.error_code, 'FISCAL_CANCEL_REJECTED');
+
+    const sub = await substituteFiscalInvoice(rejId, '99', 'Substituição por necessidade de ajuste cadastral');
+    const subRow = (await db.query('SELECT substituted_access_key, status FROM fiscal_invoices WHERE id=$1', [sub.substituteId])).rows[0];
+    assert.equal(subRow.substituted_access_key, rejKey);
+    assert.equal(subRow.status, 'pending');
+  } finally {
+    sefin.closeAllConnections();
+    await new Promise(resolve => sefin.close(resolve));
+  }
   console.log('Operações: fila isolada, validação, concorrência, evento atual, auditoria e diagnóstico sanitizado passaram.');
 } finally {
   await getPool().end().catch(() => {});

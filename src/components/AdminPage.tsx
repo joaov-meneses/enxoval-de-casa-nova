@@ -483,6 +483,13 @@ export function AdminPage() {
                   {user.emailVerifiedAt === null && (
                     <Badge asChild variant="outline"><span className="admin-badge pending">E-mail não confirmado</span></Badge>
                   )}
+                  {user.authProviders?.includes("google") && (
+                    <Badge asChild variant="outline">
+                      <span className="admin-badge active">
+                        {user.hasPassword === false ? "Google" : "E-mail + Google"}
+                      </span>
+                    </Badge>
+                  )}
                   {user.activeBan && (
                     <Badge asChild variant="outline"><span className="admin-badge inactive" title={user.activeBan.expiresAt ? `Até ${date(user.activeBan.expiresAt)}` : "Sem prazo"}>
                       Bloqueada · {BAN_REASON_LABEL[user.activeBan.reasonCode] ?? user.activeBan.reasonCode}

@@ -6,12 +6,13 @@ export async function migrateHousewarming(pool: Pool) {
       id uuid PRIMARY KEY,
       enxoval_id uuid NOT NULL UNIQUE REFERENCES enxovais(id) ON DELETE CASCADE,
       user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      slug text NOT NULL UNIQUE CHECK (char_length(slug) BETWEEN 3 AND 80 AND slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+      slug text NOT NULL CHECK (char_length(slug) BETWEEN 3 AND 80 AND slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+      public_code text UNIQUE,
       title text NOT NULL CHECK (char_length(title) BETWEEN 3 AND 120),
       message text NOT NULL DEFAULT '' CHECK (char_length(message) <= 1000),
       event_date date,
       pix_key text,
-      pix_key_type text CHECK (pix_key_type IN ('cpf', 'email', 'phone', 'random')),
+      pix_key_type text CHECK (pix_key_type IN ('cpf', 'cnpj', 'email', 'phone', 'random')),
       pix_receiver_name text,
       pix_city text,
       is_public boolean NOT NULL DEFAULT false,
@@ -20,6 +21,13 @@ export async function migrateHousewarming(pool: Pool) {
       CHECK ((pix_key IS NULL AND pix_key_type IS NULL AND pix_receiver_name IS NULL AND pix_city IS NULL)
           OR (pix_key IS NOT NULL AND pix_key_type IS NOT NULL AND pix_receiver_name IS NOT NULL AND pix_city IS NOT NULL))
     );
+    ALTER TABLE housewarming_lists DROP CONSTRAINT IF EXISTS housewarming_lists_slug_key;
+    ALTER TABLE housewarming_lists DROP CONSTRAINT IF EXISTS housewarming_lists_pix_key_type_check;
+    ALTER TABLE housewarming_lists ADD CONSTRAINT housewarming_lists_pix_key_type_check CHECK (pix_key_type IN ('cpf', 'cnpj', 'email', 'phone', 'random'));
+    ALTER TABLE housewarming_lists ADD COLUMN IF NOT EXISTS public_code text;
+    UPDATE housewarming_lists SET public_code = substr(replace(id::text, '-', ''), 1, 8) WHERE public_code IS NULL;
+    ALTER TABLE housewarming_lists ALTER COLUMN public_code SET NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS housewarming_lists_public_code_idx ON housewarming_lists(public_code);
     CREATE TABLE IF NOT EXISTS housewarming_items (
       list_id uuid NOT NULL REFERENCES housewarming_lists(id) ON DELETE CASCADE,
       item_id uuid NOT NULL REFERENCES items(id) ON DELETE CASCADE,

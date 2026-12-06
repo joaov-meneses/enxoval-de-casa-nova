@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { cancelHousewarmingReservation, fetchHousewarming, readHousewarmingEntries, saveHousewarming, updateItem } from '../api';
 import type { EnxovalItem, EnxovalSummary } from '../types';
-import type { HousewarmingManagement, HousewarmingSettings, PixKeyType } from '../housewarming';
+import { capitalizeWords, detectPixKeyType, type HousewarmingManagement, type HousewarmingSettings } from '../housewarming';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Textarea } from '../components/ui/textarea';
-import { Gift, Copy, ExternalLink, MessageCircleHeart, Link2, Lock, PackageCheck, Search, ShieldCheck } from '../components/icons';
+import { Check, ChevronDown, ChevronRight, Copy, ExternalLink, Gift, Link2, Lock, MessageCircleHeart, PackageCheck, Search, ShieldCheck } from '../components/icons';
 import { Dialog } from '../components/Dialog';
 import { DatePicker } from '../components/DatePicker';
 import { useHousewarmingLive } from '../hooks/useHousewarmingLive';
@@ -19,7 +19,9 @@ function groupByRoom(list: EnxovalItem[]) {
   for (const item of list) rooms.set(item.category, [...(rooms.get(item.category) ?? []), item]);
   return [...rooms];
 }
-const slugify = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60).replace(/-$/, '');
+const slugify = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' e ').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60).replace(/-$/, '');
+
+type ActiveSheet = 'invite' | 'gifts' | 'pix' | null;
 
 export default function HousewarmingRoute({ enxoval, items, canEdit, onSavedItem, onRefresh }: {
   enxoval: EnxovalSummary; items: EnxovalItem[]; canEdit: boolean;
@@ -32,7 +34,10 @@ export default function HousewarmingRoute({ enxoval, items, canEdit, onSavedItem
   const [busy, setBusy] = useState(false);
   const [releasing, setReleasing] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [openRooms, setOpenRooms] = useState<Record<string, boolean>>({});
   const [tab, setTab] = useState<'invite' | 'inbox'>('invite');
+  const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null);
+  const [copied, setCopied] = useState(false);
   const initialized = useRef(false);
   const [attempt, setAttempt] = useState(0);
   useHousewarmingLive(`/api/enxovais/${encodeURIComponent(enxoval.id)}/housewarming/events`, () => setAttempt(value => value + 1));
@@ -48,8 +53,16 @@ export default function HousewarmingRoute({ enxoval, items, canEdit, onSavedItem
         setData(next);
         if (!initialized.current) {
           initialized.current = true;
-          setDraft(next.list ? { ...next.list, itemIds: next.itemIds } : {
-            slug: `${slugify(enxoval.name) || 'meu-lar'}-${enxoval.id.slice(0, 6)}`, title: `Chá de Casa Nova: ${enxoval.name}`.slice(0, 120),
+          setDraft(next.list ? {
+            ...next.list,
+            pix: next.list.pix ? {
+              ...next.list.pix,
+              receiverName: capitalizeWords(next.list.pix.receiverName),
+              city: capitalizeWords(next.list.pix.city),
+            } : null,
+            itemIds: next.itemIds,
+          } : {
+            slug: slugify(enxoval.name) || 'meu-lar', title: `Chá de Casa Nova: ${enxoval.name}`.slice(0, 120),
             message: 'Estamos montando nosso cantinho. Sua presença e seu carinho já são um presente!',
             eventDate: null, isPublic: false, itemIds: [], pix: null,
           });
@@ -71,16 +84,20 @@ export default function HousewarmingRoute({ enxoval, items, canEdit, onSavedItem
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!draft) return;
+    const normalizedSlug = slugify(draft.slug);
+    const payload = normalizedSlug.length >= 3 ? { ...draft, slug: normalizedSlug } : draft;
     await action(async () => {
-      const saved = await saveHousewarming(enxoval.id, draft);
+      const saved = await saveHousewarming(enxoval.id, payload);
       setData(saved); setDraft({ ...saved.list!, itemIds: saved.itemIds });
       setStatus(saved.list?.isPublic ? 'Seu Chá está publicado. O link já pode ser compartilhado.' : 'Rascunho salvo. A página está fora do ar.');
     });
   }
-  const link = data?.list ? `${window.location.origin}/cha/${data.list.slug}` : '';
+  const link = data?.list ? `${window.location.origin}/cha/${data.list.publicCode ? `${data.list.publicCode}/` : ''}${data.list.slug}` : '';
   const update = (patch: Partial<HousewarmingSettings>) => setDraft(current => current && ({ ...current, ...patch }));
-  const changePix = (field: 'key' | 'keyType' | 'receiverName' | 'city', value: string) => {
-    if (draft?.pix) update({ pix: { ...draft.pix, [field]: value } });
+  const changePix = (field: 'key' | 'receiverName' | 'city', value: string) => {
+    if (!draft?.pix) return;
+    if (field === 'key') update({ pix: { ...draft.pix, key: value, keyType: detectPixKeyType(value) } });
+    else update({ pix: { ...draft.pix, [field]: capitalizeWords(value) } });
   };
   const selected = new Set(draft?.itemIds);
   const selectItems = (ids: string[], checked: boolean) => {
@@ -88,124 +105,137 @@ export default function HousewarmingRoute({ enxoval, items, canEdit, onSavedItem
     for (const id of ids) { if (!checked) next.delete(id); else if (next.size < 500) next.add(id); }
     update({ itemIds: [...next] });
   };
-  const term = search.toLocaleLowerCase('pt-BR');
+  const term = search.toLocaleLowerCase('pt-BR').trim();
   const openItems = items.filter(item => item.status === 'researching');
   const conqueredSelected = items.filter(item => item.status !== 'researching' && selected.has(item.id));
   const rooms = groupByRoom(openItems.filter(item => item.name.toLocaleLowerCase('pt-BR').includes(term)));
+  const toggleRoom = (room: string) => setOpenRooms(current => ({ ...current, [room]: !current[room] }));
   const activeReservations = data?.inbox.filter(entry => entry.kind === 'reservation' && !entry.cancelledAt) ?? [];
   const unread = data?.unreadCount ?? 0;
   const isLive = Boolean(data?.list?.isPublic);
   const dirty = !data?.list || settingsKey(draft) !== settingsKey({ ...data.list, itemIds: data.itemIds });
+  const inviteReady = Boolean(draft && draft.title.trim().length >= 3 && draft.slug.trim().length >= 3);
+  const giftsReady = selected.size > 0;
+  const pixOrPublicReady = Boolean(draft && (draft.isPublic || draft.pix));
 
   return <section className="housewarming-manager">
-    <header className="housewarming-intro">
-      <div>
-        <h2><Gift size={28} aria-hidden="true" /> Chá de Casa Nova</h2>
-        <p>Escolha os presentes, escreva seu convite e compartilhe com quem faz parte da sua história.</p>
+    <header className="housewarming-hub-header">
+      <div className="housewarming-hub-header-row">
+        <div className="housewarming-hub-brand">
+          <span className="housewarming-hub-icon" aria-hidden="true"><Gift size={20} /></span>
+          <h2>Chá de Casa Nova</h2>
+          {data && <span className={`housewarming-state${isLive ? ' is-live' : ''}`}>{isLive ? 'No ar' : 'Rascunho'}</span>}
+        </div>
       </div>
-      {data && <span className={`housewarming-state${isLive ? ' is-live' : ''}`}>{isLive ? 'Convite no ar' : 'Rascunho'}</span>}
+      {draft && (
+        <div className="housewarming-hub-stats" aria-label="Resumo do Chá">
+          <span>{selected.size} {selected.size === 1 ? 'presente' : 'presentes'}</span>
+          <span>{draft.pix ? 'Pix ativo' : 'Pix opcional'}</span>
+          <span>{unread === 0 ? 'Sem recados novos' : unread === 1 ? '1 recado novo' : `${unread} recados novos`}</span>
+        </div>
+      )}
     </header>
+
     {error && <div className="form-error" role="alert">{error} {!draft && <Button variant="outline" onClick={() => { setError(''); setAttempt(value => value + 1); }}>Tentar de novo</Button>}</div>}
     <p role="status" className="housewarming-feedback">{status}</p>
+
     {!draft ? <p role="status">Preparando seu Chá…</p> : <>
       <div className="housewarming-tabs" role="tablist" aria-label="Seções do Chá">
-        <button type="button" role="tab" id="housewarming-tab-invite" aria-controls="housewarming-pane-invite" aria-selected={tab === 'invite'} onClick={() => setTab('invite')}>Convite</button>
+        <button type="button" role="tab" id="housewarming-tab-invite" aria-controls="housewarming-pane-invite" aria-selected={tab === 'invite'} onClick={() => setTab('invite')}>Montar Chá</button>
         <button type="button" role="tab" id="housewarming-tab-inbox" aria-controls="housewarming-pane-inbox" aria-selected={tab === 'inbox'} onClick={() => setTab('inbox')}>
           Recados e reservas{unread > 0 && <span className="housewarming-count"><span aria-hidden="true">{unread}</span><span className="sr-only">, {unread} {unread === 1 ? 'novidade' : 'novidades'}</span></span>}
         </button>
       </div>
-      <div className="housewarming-layout" data-tab={tab}>
-        <section className={`housewarming-share${isLive ? ' is-live' : ''}`} aria-labelledby="housewarming-share-title" data-pane="invite">
-          <div className="housewarming-preview" aria-hidden="true">
-            <Gift size={22} />
-            <strong>{draft.title || 'Chá de Casa Nova'}</strong>
-            {draft.eventDate && <span>{formatEventDate(draft.eventDate)}</span>}
-          </div>
-          <div className="housewarming-share-body">
-            <h3 id="housewarming-share-title">{isLive ? 'Seu convite está no ar' : 'Prepare tudo no seu tempo'}</h3>
-            <p className="housewarming-share-meta">{selected.size} {selected.size === 1 ? 'presente' : 'presentes'} no convite{draft.pix ? ' · Pix ativo' : ''}</p>
-            {isLive ? <>
-              <label>Link para compartilhar<span className="housewarming-field-icon"><Link2 size={17} aria-hidden="true" /><Input readOnly value={link} onFocus={event => event.target.select()} /></span></label>
-              <div className="housewarming-actions">
-                <Button variant="brand" size="brand" className="button button-dark" onClick={() => void action(async () => { await navigator.clipboard.writeText(link); setStatus('Link copiado. Agora é só enviar seu convite.'); })}><Copy size={17} /> Copiar link</Button>
-                <Button asChild variant="outline"><a href={link} target="_blank" rel="noopener noreferrer"><ExternalLink size={17} /> Ver convite</a></Button>
-              </div>
-            </> : <p>Salve o rascunho e publique quando estiver pronto para receber os convidados.</p>}
-          </div>
-        </section>
 
+      <div className="housewarming-layout housewarming-hub-layout" data-tab={tab}>
         <form className="housewarming-form" onSubmit={save} data-pane="invite" id="housewarming-pane-invite">
           {!canEdit && <p className="housewarming-hint"><Lock size={17} aria-hidden="true" /> Quem criou o enxoval pode editar e publicar o convite. Você pode acompanhar os recados e confirmar os presentes recebidos.</p>}
-          <fieldset disabled={!canEdit || busy}>
-            <section className="housewarming-card" aria-labelledby="housewarming-invite-title">
-              <h3 id="housewarming-invite-title">Seu convite</h3>
-              <label>Título do Chá<Input required minLength={3} maxLength={120} value={draft.title} onChange={event => update({ title: event.target.value })} /></label>
-              <label>Mensagem de boas-vindas<Textarea maxLength={1000} rows={4} value={draft.message} onChange={event => update({ message: event.target.value })} /></label>
-              <div className="housewarming-fields">
-                <label><span className="housewarming-label">Data do Chá <span>(opcional)</span></span><DatePicker value={draft.eventDate} onChange={eventDate => update({ eventDate })} disablePast /></label>
-                <label>Nome do link<Input required minLength={3} maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={draft.slug} onChange={event => update({ slug: event.target.value })} />
-                  <small>/cha/{draft.slug} · Se mudar, o link anterior deixa de funcionar.</small></label>
-              </div>
-            </section>
 
-            <section className="housewarming-card" aria-labelledby="housewarming-gifts-title">
-              <div className="housewarming-card-heading"><h3 id="housewarming-gifts-title">Presentes da lista</h3><span>{selected.size} no convite</span></div>
-              <p>Só aparecem aqui os itens que ainda estão na fila. Preços e anotações ficam no enxoval.</p>
-              <label>Buscar um item<span className="housewarming-field-icon"><Search size={17} aria-hidden="true" /><Input type="search" value={search} onChange={event => setSearch(event.target.value)} /></span></label>
-              <div className="housewarming-item-picker" role="group" aria-label="Itens do convite">
-                {!rooms.length && <p className="housewarming-empty">{search ? 'Nenhum item na fila com esse nome.' : items.length ? 'Todos os itens do enxoval já foram conquistados.' : 'Adicione itens em Meu enxoval para escolher os presentes.'}</p>}
-                {rooms.map(([room, roomItems]) => {
-                  const ids = roomItems.map(item => item.id);
-                  const chosen = ids.filter(id => selected.has(id)).length;
-                  const all = chosen === ids.length;
-                  return <div key={room} className="housewarming-room">
-                    <div className="housewarming-room-heading">
-                      <span><strong>{room}</strong> {chosen} de {ids.length}</span>
-                      <button type="button" onClick={() => selectItems(ids, !all)} disabled={!all && selected.size >= 500}>{all ? 'Tirar todos' : 'Escolher todos'}<span className="sr-only"> de {room}</span></button>
-                    </div>
-                    {roomItems.map(item => <label key={item.id} className="housewarming-pick">
-                      <input type="checkbox" checked={selected.has(item.id)} disabled={!selected.has(item.id) && selected.size >= 500}
-                        onChange={event => selectItems([item.id], event.target.checked)} />
-                      <span>{item.name}</span>
-                    </label>)}
-                  </div>;
+          {isLive && (
+            <section className="housewarming-live-bar" aria-labelledby="housewarming-share-title">
+              <div className="housewarming-live-head">
+                <h3 id="housewarming-share-title">Convite pronto para enviar</h3>
+              </div>
+              <button
+                type="button"
+                className="housewarming-live-chip"
+                aria-label={`Link para compartilhar: ${link}`}
+                onClick={() => void action(async () => {
+                  await navigator.clipboard.writeText(link);
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 2000);
+                  setStatus('Link copiado. Agora é só enviar seu convite.');
                 })}
+              >
+                <span className="housewarming-live-chip-url">
+                  <Link2 size={16} aria-hidden="true" />
+                  <span>/cha/{data?.list?.publicCode ? `${data.list.publicCode}/` : ''}{data?.list?.slug}</span>
+                </span>
+                <span className="housewarming-live-chip-act">{copied ? 'Copiado ✓' : 'Toque para copiar'}</span>
+              </button>
+              <div className="housewarming-actions">
+                <Button type="button" variant="brand" size="brand" className="button button-dark" onClick={() => void action(async () => {
+                  if (typeof navigator.share === 'function') {
+                    try {
+                      await navigator.share({ title: draft.title || 'Chá de Casa Nova', url: link });
+                      return;
+                    } catch (err) {
+                      if (err instanceof DOMException && err.name === 'AbortError') return;
+                    }
+                  }
+                  await navigator.clipboard.writeText(link);
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 2000);
+                  setStatus('Link copiado. Agora é só enviar seu convite.');
+                })}>
+                  <Copy size={17} /> Compartilhar
+                </Button>
+                <Button asChild variant="outline">
+                  <a href={link} target="_blank" rel="noopener noreferrer"><ExternalLink size={17} /> Ver convite</a>
+                </Button>
               </div>
-              {selected.size >= 500 && <small>O convite comporta até 500 presentes.</small>}
-              {conqueredSelected.length > 0 && <div className="housewarming-note">
-                <p>{conqueredSelected.length === 1 ? '1 item já conquistado continua' : `${conqueredSelected.length} itens já conquistados continuam`} no convite, marcado como presenteado.</p>
-                <Button type="button" variant="outline" onClick={() => selectItems(conqueredSelected.map(item => item.id), false)}>Tirar do convite</Button>
-              </div>}
             </section>
+          )}
 
-            <section className="housewarming-card" aria-labelledby="housewarming-pix-title">
-              <h3 id="housewarming-pix-title">Presentear via Pix</h3>
-              <label className="housewarming-switch"><span>Aceitar carinho em forma de Pix<small>Quem preferir pode enviar um valor direto para a sua chave.</small></span>
-                <input type="checkbox" checked={Boolean(draft.pix)} onChange={event => update({ pix: event.target.checked ? { key: '', keyType: 'random', receiverName: '', city: '' } : null })} /></label>
-              {draft.pix && <div className="housewarming-pix-fields">
-                <p className="housewarming-hint"><ShieldCheck size={17} aria-hidden="true" /> A chave fica visível a quem tiver o link. Prefira uma chave aleatória para preservar seus dados pessoais.</p>
-                <div className="housewarming-fields">
-                  <label>Tipo da chave<select value={draft.pix.keyType} onChange={event => changePix('keyType', event.target.value as PixKeyType)}>
-                    <option value="random">Aleatória</option><option value="email">E-mail</option><option value="phone">Celular</option><option value="cpf">CPF</option>
-                  </select></label>
-                  <label>Chave Pix<Input required maxLength={77} value={draft.pix.key} onChange={event => changePix('key', event.target.value)} /></label>
-                  <label>Nome do favorecido<Input required minLength={2} maxLength={25} value={draft.pix.receiverName} onChange={event => changePix('receiverName', event.target.value)} /><small>Como aparece na conta que recebe o Pix.</small></label>
-                  <label>Cidade do favorecido<Input required minLength={2} maxLength={15} value={draft.pix.city} onChange={event => changePix('city', event.target.value)} /></label>
-                </div>
-              </div>}
-            </section>
+          <div className="housewarming-checklist" role="group" aria-label="Etapas do convite">
+            <button type="button" className="housewarming-check-card" onClick={() => setActiveSheet('invite')}>
+              <span className={`housewarming-check-num${inviteReady ? ' is-done' : ''}`} aria-hidden="true">
+                {inviteReady ? <Check size={15} /> : '1'}
+              </span>
+              <span className="housewarming-check-copy">
+                <strong>1. Convite e data</strong>
+                <span>{draft.title || 'Definir título do Chá'}{draft.eventDate ? ` · ${formatEventDate(draft.eventDate)}` : ''}</span>
+              </span>
+              <span className="housewarming-check-action">Editar <ChevronRight size={16} aria-hidden="true" /></span>
+            </button>
 
-            <section className="housewarming-card" aria-labelledby="housewarming-publish-title">
-              <h3 id="housewarming-publish-title">Publicação</h3>
-              <label className="housewarming-switch"><span>Deixar o convite disponível pelo link<small>O convite mostra o título, a mensagem, a data, os itens escolhidos e o Pix, se cadastrado. Nomes, e-mails e recados ficam só com os moradores.</small></span>
-                <input type="checkbox" checked={draft.isPublic} onChange={event => update({ isPublic: event.target.checked })} /></label>
-            </section>
+            <button type="button" className="housewarming-check-card" onClick={() => setActiveSheet('gifts')}>
+              <span className={`housewarming-check-num${giftsReady ? ' is-done' : ''}`} aria-hidden="true">
+                {giftsReady ? <Check size={15} /> : '2'}
+              </span>
+              <span className="housewarming-check-copy">
+                <strong>2. Presentes da lista</strong>
+                <span>{selected.size === 0 ? 'Escolher itens do enxoval' : `${selected.size} ${selected.size === 1 ? 'presente escolhido' : 'presentes escolhidos'}`}</span>
+              </span>
+              <span className="housewarming-check-action">Escolher <ChevronRight size={16} aria-hidden="true" /></span>
+            </button>
 
-            {canEdit && <div className="housewarming-savebar">
-              <span className={dirty ? 'is-dirty' : undefined}>{!data?.list ? 'Convite ainda não salvo' : dirty ? 'Há alterações para salvar' : isLive ? 'Tudo salvo · convite no ar' : 'Tudo salvo · rascunho'}</span>
-              <Button type="submit" variant="brand" size="brand" className="button button-dark" disabled={busy}>{busy ? 'Salvando…' : 'Salvar convite'}</Button>
-            </div>}
-          </fieldset>
+            <button type="button" className="housewarming-check-card" onClick={() => setActiveSheet('pix')}>
+              <span className={`housewarming-check-num${pixOrPublicReady ? ' is-done' : ''}`} aria-hidden="true">
+                {pixOrPublicReady ? <Check size={15} /> : '3'}
+              </span>
+              <span className="housewarming-check-copy">
+                <strong>3. Pix e publicação</strong>
+                <span>{draft.pix ? 'Pix ativo' : 'Pix opcional'} · {draft.isPublic ? 'Visível pelo link' : 'Rascunho privado'}</span>
+              </span>
+              <span className="housewarming-check-action">Configurar <ChevronRight size={16} aria-hidden="true" /></span>
+            </button>
+          </div>
+
+          {canEdit && <div className="housewarming-savebar">
+            <span className={dirty ? 'is-dirty' : undefined}>{!data?.list ? 'Convite ainda não salvo' : dirty ? 'Há alterações para salvar' : isLive ? 'Tudo salvo · convite no ar' : 'Tudo salvo · rascunho'}</span>
+            <Button type="submit" variant="brand" size="brand" className="button button-dark" disabled={busy}>{busy ? 'Salvando…' : 'Salvar convite'}</Button>
+          </div>}
         </form>
 
         <section className="housewarming-card housewarming-inbox-card" aria-labelledby="housewarming-inbox" data-pane="inbox" id="housewarming-pane-inbox">
@@ -236,7 +266,107 @@ export default function HousewarmingRoute({ enxoval, items, canEdit, onSavedItem
           {activeReservations.length > 0 && <small>Quem reservou fica registrado no item para facilitar o agradecimento.</small>}
         </section>
       </div>
+
+      {/* Gaveta 1: Convite e data */}
+      <Dialog title="1. Convite e data" isOpen={activeSheet === 'invite'} onClose={() => setActiveSheet(null)} className="housewarming-sheet-dialog">
+        <div className="housewarming-sheet-body">
+          <fieldset disabled={!canEdit || busy} className="housewarming-sheet-fieldset">
+            <label>Título do Chá<Input required minLength={3} maxLength={120} value={draft.title} onChange={event => update({ title: event.target.value })} /></label>
+            <label>Mensagem de boas-vindas<Textarea maxLength={1000} rows={3} value={draft.message} onChange={event => update({ message: event.target.value })} /></label>
+            <div className="housewarming-fields">
+              <label><span className="housewarming-label">Data do Chá <span>(opcional)</span></span><DatePicker value={draft.eventDate} onChange={eventDate => update({ eventDate })} disablePast /></label>
+              <label>Nome do link<Input required minLength={3} maxLength={80} placeholder="Ex.: Matheus & Ana" value={draft.slug} onChange={event => update({ slug: event.target.value })} />
+                <small>/cha/{data?.list?.publicCode ?? 'codigo-unico'}/{slugify(draft.slug) || 'seu-cha'} · Pode repetir nomes como “Matheus e Ana”: o código garante que seu link seja único.</small></label>
+            </div>
+          </fieldset>
+        </div>
+        <div className="housewarming-sheet-footer">
+          <Button type="button" variant="brand" size="brand" className="button button-dark" onClick={() => setActiveSheet(null)}>Concluir etapa</Button>
+        </div>
+      </Dialog>
+
+      {/* Gaveta 2: Escolha de presentes na zona do polegar */}
+      <Dialog title="2. Presentes da lista" isOpen={activeSheet === 'gifts'} onClose={() => setActiveSheet(null)} className="housewarming-sheet-dialog">
+        <div className="housewarming-sheet-body">
+          <p className="housewarming-sheet-intro">Só aparecem aqui os itens que ainda estão na fila. Preços e anotações ficam no enxoval.</p>
+          <label className="housewarming-sheet-search">
+            <span className="sr-only">Buscar um item</span>
+            <span className="housewarming-field-icon">
+              <Search size={17} aria-hidden="true" />
+              <Input type="search" aria-label="Buscar um item" placeholder="Buscar um item…" value={search} onChange={event => setSearch(event.target.value)} />
+            </span>
+          </label>
+          <fieldset disabled={!canEdit || busy} className="housewarming-sheet-fieldset">
+            <div className="housewarming-item-picker" role="group" aria-label="Itens do convite">
+              {!rooms.length && <p className="housewarming-empty">{search ? 'Nenhum item na fila com esse nome.' : items.length ? 'Todos os itens do enxoval já foram conquistados.' : 'Adicione itens em Meu enxoval para escolher os presentes.'}</p>}
+              {rooms.map(([room, roomItems]) => {
+                const ids = roomItems.map(item => item.id);
+                const chosen = ids.filter(id => selected.has(id)).length;
+                const all = chosen === ids.length;
+                const expanded = Boolean(term) || Boolean(openRooms[room]);
+                return <div key={room} className={`housewarming-room${expanded ? ' is-open' : ''}`}>
+                  <div className="housewarming-room-heading">
+                    <button type="button" className="housewarming-room-toggle" aria-expanded={expanded} onClick={() => toggleRoom(room)}>
+                      <ChevronDown size={16} aria-hidden="true" className="housewarming-room-chevron" />
+                      <span><strong>{room}</strong> {chosen} de {ids.length}</span>
+                    </button>
+                    <button type="button" className="housewarming-room-all" onClick={() => selectItems(ids, !all)} disabled={!all && selected.size >= 500}>{all ? 'Tirar todos' : 'Escolher todos'}<span className="sr-only"> de {room}</span></button>
+                  </div>
+                  {expanded && <div className="housewarming-room-items">
+                    {roomItems.map(item => <label key={item.id} className="housewarming-pick">
+                      <input type="checkbox" checked={selected.has(item.id)} disabled={!selected.has(item.id) && selected.size >= 500}
+                        onChange={event => selectItems([item.id], event.target.checked)} />
+                      <span>{item.name}</span>
+                    </label>)}
+                  </div>}
+                </div>;
+              })}
+            </div>
+          </fieldset>
+          {selected.size >= 500 && <small>O convite comporta até 500 presentes.</small>}
+          {conqueredSelected.length > 0 && <div className="housewarming-note">
+            <p>{conqueredSelected.length === 1 ? '1 item já conquistado continua' : `${conqueredSelected.length} itens já conquistados continuam`} no convite, marcado como presenteado.</p>
+            <Button type="button" variant="outline" disabled={!canEdit || busy} onClick={() => selectItems(conqueredSelected.map(item => item.id), false)}>Tirar do convite</Button>
+          </div>}
+        </div>
+        <div className="housewarming-sheet-footer">
+          <Button type="button" variant="brand" size="brand" className="button button-dark" disabled={selected.size === 0} onClick={() => setActiveSheet(null)}>
+            {selected.size > 0 ? `Confirmar presentes (${selected.size})` : 'Confirmar presentes'}
+          </Button>
+        </div>
+      </Dialog>
+
+      {/* Gaveta 3: Pix e publicação */}
+      <Dialog title="3. Pix e publicação" isOpen={activeSheet === 'pix'} onClose={() => setActiveSheet(null)} className="housewarming-sheet-dialog">
+        <div className="housewarming-sheet-body">
+          <fieldset disabled={!canEdit || busy} className="housewarming-sheet-fieldset">
+            <label className="housewarming-switch"><span>Aceitar carinho em forma de Pix<small>Quem preferir pode enviar um valor direto para a sua chave.</small></span>
+              <input type="checkbox" checked={Boolean(draft.pix)} onChange={event => update({
+                pix: event.target.checked ? {
+                  key: '',
+                  keyType: 'random',
+                  receiverName: capitalizeWords((enxoval.ownerName ?? '').slice(0, 25)),
+                  city: capitalizeWords((enxoval.city ?? '').slice(0, 15)),
+                } : null,
+              })} /></label>
+            {draft.pix && <div className="housewarming-pix-fields">
+              <p className="housewarming-hint"><ShieldCheck size={17} aria-hidden="true" /> A chave fica visível a quem tiver o link. Prefira uma chave aleatória para preservar seus dados pessoais.</p>
+              <label>Chave Pix<Input required maxLength={77} placeholder="Chave aleatória, e-mail, celular com DDD, CPF ou CNPJ" value={draft.pix.key} onChange={event => changePix('key', event.target.value)} /></label>
+              <div className="housewarming-fields">
+                <label>Quem vai receber<Input required minLength={2} maxLength={25} value={draft.pix.receiverName} onChange={event => changePix('receiverName', event.target.value)} /><small>Nome que aparece na conta do Pix (até 25 letras).</small></label>
+                <label>Cidade da conta<Input required minLength={2} maxLength={15} value={draft.pix.city} onChange={event => changePix('city', event.target.value)} /><small>Cidade cadastrada no banco (até 15 letras).</small></label>
+              </div>
+            </div>}
+            <label className="housewarming-switch"><span>Deixar o convite disponível pelo link<small>O convite mostra o título, a mensagem, a data, os itens escolhidos e o Pix, se cadastrado. Nomes, e-mails e recados ficam só com os moradores.</small></span>
+              <input type="checkbox" checked={draft.isPublic} onChange={event => update({ isPublic: event.target.checked })} /></label>
+          </fieldset>
+        </div>
+        <div className="housewarming-sheet-footer">
+          <Button type="button" variant="brand" size="brand" className="button button-dark" onClick={() => setActiveSheet(null)}>Concluir etapa</Button>
+        </div>
+      </Dialog>
     </>}
+
     <Dialog title="Liberar este presente?" isOpen={Boolean(releasing)} onClose={() => setReleasing(null)} busy={busy}>
       {error && <p className="form-error" role="alert">{error}</p>}
       <p>O item ficará disponível para outra pessoa reservar. Combine antes com quem escolheu o presente.</p>

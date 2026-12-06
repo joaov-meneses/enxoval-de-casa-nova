@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { Request, Router } from 'express';
 import { getPool, withTransaction, type Queryable } from './database.ts';
 import { asyncHandler, HttpError, rateLimit } from './security.ts';
@@ -19,11 +19,27 @@ function text(value: unknown, min: number, max: number, label: string) {
   if (result.length < min || result.length > max) throw new HttpError(400, `${label}: use de ${min} a ${max} caracteres.`);
   return result;
 }
+export function normalizeHousewarmingSlug(value: unknown): string {
+  if (typeof value !== 'string' || /[\u0000-\u001f\u007f/\\]/.test(value) || value.includes('..')) {
+    throw new HttpError(400, 'Endereço inválido.');
+  }
+  const normalized = value.trim()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/&/g, ' e ')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80)
+    .replace(/-+$/g, '');
+  if (normalized.length < 3 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(normalized)) {
+    throw new HttpError(400, 'Use pelo menos 3 letras ou números no nome do link.');
+  }
+  return normalized;
+}
 export function parseHousewarmingSettings(body: unknown): HousewarmingSettings {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Confira os dados do Chá.');
   const data = body as Record<string, unknown>;
-  const slug = text(data.slug, 3, 80, 'Endereço');
-  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) throw new HttpError(400, 'Use letras minúsculas, números e hífens no endereço.');
+  const slug = normalizeHousewarmingSlug(data.slug);
   if (typeof data.isPublic !== 'boolean') throw new HttpError(400, 'Escolha se a página está publicada.');
   if (!Array.isArray(data.itemIds) || data.itemIds.length > 500) throw new HttpError(400, 'Escolha até 500 itens para o Chá.');
   const itemIds = data.itemIds.map(uuid);
@@ -39,24 +55,26 @@ export function parseHousewarmingSettings(body: unknown): HousewarmingSettings {
 }
 
 interface ListRow {
-  id: string; enxoval_id: string; slug: string; title: string; message: string; event_date: string | null; is_public: boolean;
-  pix_key: string | null; pix_key_type: 'cpf' | 'email' | 'phone' | 'random' | null;
+  id: string; enxoval_id: string; slug: string; public_code: string; title: string; message: string; event_date: string | null; is_public: boolean;
+  pix_key: string | null; pix_key_type: 'cpf' | 'cnpj' | 'email' | 'phone' | 'random' | null;
   pix_receiver_name: string | null; pix_city: string | null;
 }
-const columns = `l.id, l.enxoval_id, l.slug, l.title, l.message, l.event_date::text, l.is_public,
+const columns = `l.id, l.enxoval_id, l.slug, l.public_code, l.title, l.message, l.event_date::text, l.is_public,
   l.pix_key, l.pix_key_type, l.pix_receiver_name, l.pix_city`;
 const pixOf = (row: ListRow) => row.pix_key ? { key: row.pix_key, keyType: row.pix_key_type!, receiverName: row.pix_receiver_name!, city: row.pix_city! } : null;
 
-async function publicList(db: Queryable, slug: string, lock = false) {
-  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length < 3 || slug.length > 80) throw new HttpError(404, 'Este Chá não está disponível.');
+async function publicList(db: Queryable, key: string, lock = false) {
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(key) || key.length < 3 || key.length > 80) throw new HttpError(404, 'Este Chá não está disponível.');
   const result = await db.query<ListRow>(`
     SELECT ${columns} FROM housewarming_lists l
     JOIN enxovais e ON e.id = l.enxoval_id JOIN users u ON u.id = e.owner_id
-    WHERE l.slug = $1 AND l.is_public AND u.is_active AND ${effectivePlanSql('u')} <> 'free'
+    WHERE (l.public_code = $1 OR l.slug = $1) AND l.is_public AND u.is_active AND ${effectivePlanSql('u')} <> 'free'
       AND NOT EXISTS (SELECT 1 FROM bans b WHERE b.target_type = 'user' AND b.target_value = u.id::text
         AND b.scope = 'block_all' AND b.revoked_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > now()))
+    ORDER BY (l.public_code = $1) DESC, l.created_at ASC
+    LIMIT 1
     ${lock ? 'FOR UPDATE OF l' : ''}
-  `, [slug]);
+  `, [key]);
   if (!result.rows[0]) throw new HttpError(404, 'Este Chá não está disponível.');
   return result.rows[0];
 }
@@ -77,7 +95,7 @@ async function management(db: Queryable, enxovalId: string) {
   const inbox = await db.query<HousewarmingEntry>(`SELECT * FROM (${inboxSql}) entries
     ORDER BY ("readAt" IS NULL AND "cancelledAt" IS NULL) DESC, "createdAt" DESC, id DESC LIMIT 100`, [row.id]);
   const unread = await db.query<{ total: number }>(`SELECT count(*)::int AS total FROM (${inboxSql}) entries WHERE "readAt" IS NULL AND "cancelledAt" IS NULL`, [row.id]);
-  return { list: { id: row.id, slug: row.slug, title: row.title, message: row.message, eventDate: row.event_date,
+  return { list: { id: row.id, slug: row.slug, publicCode: row.public_code, title: row.title, message: row.message, eventDate: row.event_date,
     isPublic: row.is_public, pix: pixOf(row) }, itemIds: selected.rows.map(item => item.item_id), inbox: inbox.rows, unreadCount: unread.rows[0].total };
 }
 
@@ -120,7 +138,7 @@ export function registerPublicHousewarmingRoutes(router: Router) {
         WHERE h.list_id = $1 AND i.enxoval_id = $2 ORDER BY c.sort_order, i.sort_order, i.created_at
       `, [row.id, row.enxoval_id]);
       const pix = pixOf(row);
-      return { slug: row.slug, title: row.title, message: row.message, eventDate: row.event_date,
+      return { slug: row.slug, publicCode: row.public_code, title: row.title, message: row.message, eventDate: row.event_date,
         pix: pix ? { key: pix.key, receiverName: pix.receiverName, payload: housewarmingPixPayload(pix) } : null, items: items.rows };
     });
     res.set('X-Robots-Tag', 'noindex, nofollow').json(result);
@@ -207,13 +225,13 @@ export function registerHousewarmingRoutes(router: Router, deps: Deps) {
         `, [id, input.itemIds]);
         if (conquered.rowCount) throw new HttpError(400, 'Escolha só itens que ainda estão na fila. Os já conquistados não entram no convite.');
         const saved = await db.query<{ id: string }>(`
-          INSERT INTO housewarming_lists (id, enxoval_id, user_id, slug, title, message, event_date, is_public, pix_key, pix_key_type, pix_receiver_name, pix_city)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+          INSERT INTO housewarming_lists (id, enxoval_id, user_id, slug, public_code, title, message, event_date, is_public, pix_key, pix_key_type, pix_receiver_name, pix_city)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
           ON CONFLICT (enxoval_id) DO UPDATE SET slug = EXCLUDED.slug, title = EXCLUDED.title, message = EXCLUDED.message,
             event_date = EXCLUDED.event_date, is_public = EXCLUDED.is_public, pix_key = EXCLUDED.pix_key,
             pix_key_type = EXCLUDED.pix_key_type, pix_receiver_name = EXCLUDED.pix_receiver_name, pix_city = EXCLUDED.pix_city, updated_at = now()
           RETURNING id
-        `, [randomUUID(), id, user.id, input.slug, input.title, input.message, input.eventDate, input.isPublic,
+        `, [randomUUID(), id, user.id, input.slug, randomBytes(4).toString('hex'), input.title, input.message, input.eventDate, input.isPublic,
           input.pix?.key ?? null, input.pix?.keyType ?? null, input.pix?.receiverName ?? null, input.pix?.city ?? null]);
         const listId = saved.rows[0].id;
         await db.query('DELETE FROM housewarming_items WHERE list_id = $1', [listId]);

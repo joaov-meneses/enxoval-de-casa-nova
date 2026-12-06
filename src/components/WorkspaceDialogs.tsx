@@ -50,6 +50,7 @@ type DialogWorkspace = Pick<
   | "isOrdering"
   | "handleEnxovalChange"
   | "openCreateEnxoval"
+  | "openRenameEnxoval"
   | "openInvite"
   | "openDeleteEnxoval"
   | "openLeaveEnxoval"
@@ -127,11 +128,13 @@ type DialogWorkspace = Pick<
   | "checkedTotalSpentCents"
   | "isRenameEnxovalOpen"
   | "setIsRenameEnxovalOpen"
+  | "enxovalToRename"
   | "handleRenameEnxoval"
   | "renameEnxovalName"
   | "setRenameEnxovalName"
   | "isDeleteEnxovalOpen"
   | "setIsDeleteEnxovalOpen"
+  | "enxovalToDelete"
   | "handleDeleteEnxoval"
   | "isLeaveEnxovalOpen"
   | "setIsLeaveEnxovalOpen"
@@ -189,6 +192,7 @@ export function WorkspaceDialogs({
     isOrdering,
     handleEnxovalChange,
     openCreateEnxoval,
+    openRenameEnxoval,
     openInvite,
     openDeleteEnxoval,
     openLeaveEnxoval,
@@ -266,11 +270,13 @@ export function WorkspaceDialogs({
     checkedTotalSpentCents,
     isRenameEnxovalOpen,
     setIsRenameEnxovalOpen,
+    enxovalToRename,
     handleRenameEnxoval,
     renameEnxovalName,
     setRenameEnxovalName,
     isDeleteEnxovalOpen,
     setIsDeleteEnxovalOpen,
+    enxovalToDelete,
     handleDeleteEnxoval,
     isLeaveEnxovalOpen,
     setIsLeaveEnxovalOpen,
@@ -335,6 +341,7 @@ export function WorkspaceDialogs({
         busy={isWorkspaceLoading || isOrdering}
         onSwitch={(id) => void handleEnxovalChange(id)}
         onCreate={openCreateEnxoval}
+        onRenameEnxoval={openRenameEnxoval}
         onInvite={openInvite}
         onDelete={openDeleteEnxoval}
         onLeave={openLeaveEnxoval}
@@ -1093,7 +1100,7 @@ export function WorkspaceDialogs({
         <div className="p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-4">
           <p className="text-sm text-stone-600">
             Esta ação vai excluir o enxoval{" "}
-            {activeEnxoval ? `"${activeEnxoval.name}"` : ""}, incluindo
+            {(enxovalToDelete ?? activeEnxoval) ? `"${(enxovalToDelete ?? activeEnxoval)!.name}"` : ""}, incluindo
             ambientes, itens e colaboradores.
           </p>
 
@@ -1120,7 +1127,7 @@ export function WorkspaceDialogs({
               size="brand"
               type="button"
               onClick={() => void handleDeleteEnxoval()}
-              disabled={isDialogSubmitting || !activeEnxoval}
+              disabled={isDialogSubmitting || !(enxovalToDelete ?? activeEnxoval)}
               className="py-4 bg-red-600 text-white rounded-xl font-medium text-base hover:bg-red-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isDialogSubmitting ? "Tirando…" : "Tirar da lista"}

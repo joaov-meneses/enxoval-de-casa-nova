@@ -353,6 +353,8 @@ export interface AdminUser {
   ipAddresses?: string[];
   workspaceCount: number;
   emailVerifiedAt?: string | null;
+  hasPassword?: boolean;
+  authProviders?: string[];
   devices?: AdminUserDevice[];
   /** Bloqueio da própria conta em vigor, se houver. */
   activeBan?: { id: string; reasonCode: string; expiresAt: string | null } | null;
@@ -412,35 +414,5 @@ export interface ItemAssessment {
   source?: "catalog" | "jev";
   /** Item do catálogo que corresponde ao nome digitado, com a faixa comum de preço quando houver. */
   catalogItem?: Pick<CatalogSearchResult, "id" | "name" | "priceRange"> | null;
-}
-
-export interface NextItemRecommendation {
-  available: boolean;
-  recommendation: {
-    name: string;
-    essential: boolean;
-    confidence: number;
-    /** Há um favorito claro. Se não, mostre `options` para a pessoa escolher. */
-    clear: boolean;
-    /** As melhores opções, da mais provável para a menos; a primeira é `name`. */
-    options: { name: string; essential: boolean; probability: number }[];
-    categoryId: string;
-    categoryName: string;
-  } | null;
-  /** Por que não há sugestão: "complete" (o catálogo todo já está na lista), "none" (nada indispensável falta, ou o Jev não teve certeza) ou "unknown_room". */
-  reason?: "complete" | "none" | "unknown_room" | "unavailable";
-}
-
-export interface ItemUrgencyResult {
-  available: boolean;
-  categoryId: string;
-  /** Nota de todos os itens pendentes do ambiente que já foram avaliados (antes ou agora). */
-  scores: { id: string; urgency: number; confidence: number }[];
-  /** Itens avaliados agora, com uma consulta nova ao Jev. */
-  inferred: number;
-  /** Itens que já tinham nota guardada e não gastaram consulta. */
-  cached: number;
-  /** Itens pendentes que ficaram sem nota (limite por consulta, ou o Jev não respondeu). */
-  unscored: number;
 }
 

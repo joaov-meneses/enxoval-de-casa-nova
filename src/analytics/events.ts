@@ -19,7 +19,7 @@ export const EVENT_PROPERTIES = {
   onboarding_start: ['resumed'], step_view: ['step', 'index'],
   step_complete: ['step', 'index'], onboarding_back: ['step'],
   plan_ready: ['items', 'rooms'], onboarding_submit: [], onboarding_complete: ONBOARDING_METRIC_KEYS, commitment_signed: [],
-  signup_submit: [], signup_success: [], login_success: [], logout: [],
+  signup_submit: ['method'], signup_success: ['method'], login_success: ['method'], logout: [],
   app_opened: [], workspace_viewed: ['view'], workspace_created: ['template'],
   environment_created: [], item_created: ['source', 'status'],
   item_status_changed: ['status'], item_purchase_recorded: [],
@@ -62,7 +62,7 @@ export const PUBLIC_ROUTES = ['/', '/app', '/login', '/cadastro', '/comecar', '/
 
 export function safeRoute(pathname: string) {
   if (PUBLIC_ROUTES.includes(pathname)) return pathname;
-  if (/^\/cha\/[^/]+\/?$/.test(pathname)) return '/cha/:slug';
+  if (/^\/cha\/[^/]+(?:\/[^/]+)?\/?$/.test(pathname)) return '/cha/:slug';
   // Sub-rotas do app viram modelos sem identificador: /app/meu-lar, /app/plano, /app/itens/:ambiente.
   return appRouteTemplate(pathname) ?? '/other';
 }

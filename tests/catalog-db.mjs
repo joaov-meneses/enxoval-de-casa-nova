@@ -10,8 +10,8 @@ import pg from "pg";
 import { getPool } from "../server/database.ts";
 import { migrateDatabase } from "../server/migrations.ts";
 import { registerApiRoutes } from "../server/routes.ts";
-import { setJevTransportForTests } from "../server/services/jev.ts";
-import { flushCatalogMetrics, invalidateCatalogIndex, waitForCatalogQueue } from "../server/catalog/store.ts";
+import { bucketState, prioritizeItems, setJevTransportForTests } from "../server/services/jev.ts";
+import { catalogUrgencies, flushCatalogMetrics, getCatalogIndex, invalidateCatalogIndex, saveCatalogUrgencies, waitForCatalogQueue } from "../server/catalog/store.ts";
 import { runCatalogRefresh } from "../server/workers/catalogWorker.ts";
 import { runPriceTracker } from "../server/workers/priceTrackerWorker.ts";
 import { mailOutbox } from "../server/mailer.ts";
@@ -269,19 +269,26 @@ try {
 
   // 5. Urgência compartilhada: a Geladeira é avaliada uma vez para a faixa, e não por pessoa.
   received.length = 0;
-  const firstUrgency = await call("/ai/prioritize", "POST", { enxovalId, categoryId: kitchen.id });
-  assert.equal(firstUrgency.status, 200, JSON.stringify(firstUrgency.data));
-  assert.ok(firstUrgency.data.shared >= 4, JSON.stringify(firstUrgency.data));
+  const bucket = "apartamento|hot|casal";
+  const kitchenItems = (await call(`/items?enxovalId=${enxovalId}`)).data.filter((item) => item.categoryId === kitchen.id && item.catalogItemId);
+  const catalogIds = [...new Set(kitchenItems.map((item) => item.catalogItemId))];
+  const catalog = await getCatalogIndex();
+  const urgencyScores = await prioritizeItems({
+    items: catalogIds.map((id) => ({ id, name: catalog.items.get(id)?.name ?? id, environment: "Cozinha" })),
+    state: bucketState(bucket),
+  });
+  await saveCatalogUrgencies(db, bucket, urgencyScores ?? []);
   const scored = received.flatMap((body) => Object.values(body.questions).map((question) => question.instructions.item.nome));
   assert.ok(scored.includes("Geladeira") && !scored.includes("Geladeiras"), "itens iguais viram uma pergunta só, pelo nome do catálogo");
   const second = await register("segunda@example.invalid");
   received.length = 0;
-  const secondUrgency = await call("/ai/prioritize", "POST", {
-    enxovalId: second.enxoval.id,
-    categoryId: second.categories.find((category) => category.name === "Cozinha").id,
-  });
-  assert.equal(received.length, 0, "a segunda pessoa da mesma faixa não gasta nenhuma consulta");
-  assert.deepEqual([secondUrgency.data.shared, secondUrgency.data.inferred], [2, 0]);
+  const secondKitchenId = second.categories.find((category) => category.name === "Cozinha").id;
+  const secondKitchenIds = (await call(`/items?enxovalId=${second.enxoval.id}`)).data
+    .filter((item) => item.categoryId === secondKitchenId && item.catalogItemId)
+    .map((item) => item.catalogItemId);
+  const shared = await catalogUrgencies(db, secondKitchenIds, bucket);
+  assert.equal(received.length, 0, "a segunda pessoa da mesma faixa lê do catálogo sem gastar consulta");
+  assert.ok(shared.size >= 2);
   console.log("PASS: a nota da Geladeira vale para todos os enxovais da mesma faixa de perfil.");
 
   // 6. Rotina: faixa nacional de clientes distintos, sem extremos, itens das listas e vínculos antigos.

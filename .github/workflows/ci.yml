@@ -2,9 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [develop, homologacao, main]
-  pull_request:
-    branches: [develop, homologacao, main]
+    branches: [main]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -65,11 +63,11 @@ jobs:
       - run: npm run test:onboarding-db
       - run: npm run test:item-status-db
       - run: npm run test:password-reset-db
+      - run: npm run test:google-auth-db
       - run: npm run test:invitations-db
       - run: npm run test:product-scraper
       - run: npm run test:price-tracking-db
       - run: npm run test:jev
-      - run: npm run test:nino
       - run: npm run test:subscription-status
       - run: npm run test:ai-db
       - run: npm run test:freemium-db

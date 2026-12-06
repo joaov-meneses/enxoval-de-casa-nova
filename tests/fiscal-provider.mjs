@@ -6,8 +6,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { buildFiscalPayload, FiscalDpsSchemaError } from '../server/fiscal/dps.ts';
-import { fiscalConfig, fiscalPolicy, parseNationalInvoice } from '../server/fiscal/provider.ts';
+import { buildFiscalPayload, buildCancellationPayload, FiscalDpsSchemaError } from '../server/fiscal/dps.ts';
+import { fiscalConfig, fiscalPolicy, parseNationalInvoice, parseNationalCancellation } from '../server/fiscal/provider.ts';
 
 const tax = { cnpj:'04252011000110',municipio:'2905701',municipioPrestacao:'2905701',serie:'40000',primeiroNumero:'1',
   opSimpNac:'3',regApTribSN:'1',regEspTrib:'0',cTribNac:'010701',descricao:'Teste sintético',tribISSQN:'1',tpRetISSQN:'1',pTotTribSN:'6.00' };
@@ -59,4 +59,23 @@ test('transporte HTTPS autentica certificado de cliente em servidor mTLS local',
       {env:{...process.env,NODE_EXTRA_CA_CERTS:resolve('tests/fixtures/nfse/test-server-cert.pem')},timeout:15000});
     assert.match(result.stdout,/authenticated/);assert.equal(authenticated,true);
   } finally { server.closeAllConnections();await new Promise(resolve=>server.close(resolve)); }
+});
+test('cancelamento e substituição: gera XML assinado, valida XSD de substituição e rejeita resposta divergente',async()=>{
+  configEnv(); const config=fiscalConfig(); const key='2'.repeat(50);
+  const cancel=buildCancellationPayload(config,key,'2','Cancelamento de teste por estorno integral');
+  assert.equal(cancel.idPedReg,`PRE${key}101101001`);
+  assert.match(cancel.xml,/<e101101>/);
+  assert.match(cancel.xml,/<Signature/);
+  assert.throws(()=>buildCancellationPayload(config,key,'2','curto'),/FISCAL_CANCELLATION_INVALID/);
+  assert.throws(()=>buildCancellationPayload(config,'123','2','Cancelamento de teste por estorno integral'),/FISCAL_CANCELLATION_INVALID/);
+  const subst=await buildFiscalPayload(config,{name:'Pessoa de Teste',document:'52998224725'},2990,new Date(),'monthly','2026-10-01','2',
+    {accessKey:key,reasonCode:'99',reason:'Substituição de teste por ajuste cadastral'});
+  assert.match(subst.xml,/<subst><chSubstda>2{50}<\/chSubstda><cMotivo>99<\/cMotivo>/);
+  const eventData={nProt:'PROT123456',eventoXmlGZipB64:cancel.pedidoRegistroEventoXmlGZipB64};
+  const parsed=parseNationalCancellation(eventData,key);
+  assert.equal(parsed.status,'cancelled');
+  assert.equal(parsed.protocol,'PROT123456');
+  assert.throws(()=>parseNationalCancellation(eventData,'3'.repeat(50)),/FISCAL_PROVIDER_RESPONSE/);
+  const malicious='<!DOCTYPE pedRegEvento [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'+cancel.xml;
+  assert.throws(()=>parseNationalCancellation({eventoXmlGZipB64:gzipSync(Buffer.from(malicious)).toString('base64')},key),/FISCAL_PROVIDER_RESPONSE/);
 });

@@ -6,13 +6,13 @@ export const REDACTED = '[redigido]';
 // Sem busca por substring: `stripeSessionId`, `documentId`, `inputTokens`, `emailType`, `pixels` e
 // `cardinality` continuam visíveis; `userEmail`, `newPassword` e `pixKey` saem.
 const LAST_SEGMENTS = new Set([
-  'password', 'passwd', 'senha', 'token', 'secret', 'authorization', 'cookie', 'cookies', 'credential', 'credentials',
+  'password', 'passwd', 'senha', 'token', 'secret', 'verifier', 'authorization', 'cookie', 'cookies', 'credential', 'credentials',
   'signature', 'jwt', 'otp', 'csrf', 'pix', 'cpf', 'cnpj', 'document', 'card', 'email', 'name', 'nome', 'to', 'from',
   'replyto', 'subject', 'text', 'html', 'message', 'note', 'recado', 'comment', 'cep', 'rua', 'endereco', 'address',
   'bairro', 'cidade', 'location', 'phone', 'telefone', 'celular', 'chave', 'ip', 'ips', 'useragent', 'agent',
 ]);
 const EXACT_KEYS = new Set([
-  'apikey', 'pixkey', 'accesstoken', 'refreshtoken', 'xapikey', 'setcookie', 'xforwardedfor', 'xrealip', 'forwardedfor',
+  'apikey', 'pixkey', 'accesstoken', 'refreshtoken', 'codeverifier', 'xapikey', 'setcookie', 'xforwardedfor', 'xrealip', 'forwardedfor',
   'proxyauthorization', 'birthdate', 'nascimento', 'datanascimento',
 ]);
 // Chaves de erros e campos que ecoam dados de entrada (pg, parsers).

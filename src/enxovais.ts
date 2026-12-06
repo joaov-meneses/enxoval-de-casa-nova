@@ -43,3 +43,23 @@ export function storeEnxovalId(enxovalId: string | null) {
     /* Sem armazenamento, o app abre o primeiro enxoval da lista. */
   }
 }
+
+const SIGNED_IN_HINT_KEY = "casamia.signedIn";
+
+/** Pista local para evitar exibir brevemente a home pública quando há sessão ativa no aparelho. */
+export function readSignedInHint(): boolean {
+  try {
+    return window.localStorage.getItem(SIGNED_IN_HINT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function storeSignedInHint(signedIn: boolean) {
+  try {
+    if (signedIn) window.localStorage.setItem(SIGNED_IN_HINT_KEY, "1");
+    else window.localStorage.removeItem(SIGNED_IN_HINT_KEY);
+  } catch {
+    /* Sem armazenamento local, a checagem segue pelo servidor. */
+  }
+}

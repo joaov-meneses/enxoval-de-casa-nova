@@ -1,52 +1,72 @@
-import { lazy, Suspense, useEffect, useState } from "react";
-import { fetchBootstrap } from "./api";
+import { useEffect, useState } from "react";
+import { ApiError, fetchBootstrap } from "./api";
 import { LandingPage } from "./components/LandingPage";
-import { readStoredEnxovalId } from "./enxovais";
-import type { AuthUser } from "./types";
+import {
+  readSignedInHint,
+  readStoredEnxovalId,
+  storeEnxovalId,
+  storeSignedInHint,
+} from "./enxovais";
+import type { BootstrapData } from "./types";
 
-const loadApp = () => import("./App.tsx");
-const App = lazy(loadApp);
+export function authenticatedHomeTarget(data: BootstrapData): string {
+  if (data.user.mustChangePassword) return "/change-password";
+  if (
+    !data.user.isGuest &&
+    data.user.emailVerified !== false &&
+    data.user.plan === "free" &&
+    !data.user.onboardingCompleted &&
+    !data.user.trialUsed &&
+    data.enxovais.length === 0
+  ) {
+    return "/comecar";
+  }
+  return "/app";
+}
 
 /**
- * A home sem o app inteiro: só descobre se há sessão para trocar os botões por "Acessar meu lar".
- * O pacote do app fica num pedaço separado, baixado quando a pessoa entra em /app (ou adiantado
- * quando o navegador fica ocioso, para quem já tem conta). Quem precisa trocar a senha continua
- * caindo na tela do app, como antes.
+ * Rota inicial (`/`): acessível apenas enquanto não houver sessão ativa.
+ * Quando a pessoa já está autenticada (inclusive ao voltar pelo histórico ou bfcache),
+ * redireciona imediatamente para a tela apropriada do app até que a sessão expire.
  */
 export function LandingRoute() {
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<"checking" | "guest" | "redirecting">("checking");
 
   useEffect(() => {
     let mounted = true;
-    fetchBootstrap()
-      .then((data) => {
-        if (mounted) setUser(data.user);
-      })
-      // Sem sessão (401) ou falha de rede: a home aparece como para visitante.
-      .catch(() => {})
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
+    const checkSession = () => {
+      fetchBootstrap()
+        .then((data) => {
+          if (!mounted) return;
+          storeSignedInHint(true);
+          setStatus("redirecting");
+          window.location.replace(authenticatedHomeTarget(data));
+        })
+        .catch((error: unknown) => {
+          if (!mounted) return;
+          if (error instanceof ApiError && error.status === 401) {
+            storeSignedInHint(false);
+            storeEnxovalId(null);
+          }
+          setStatus("guest");
+        });
+    };
+
+    checkSession();
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) checkSession();
+    };
+    window.addEventListener("pageshow", onPageShow);
     return () => {
       mounted = false;
+      window.removeEventListener("pageshow", onPageShow);
     };
   }, []);
 
-  useEffect(() => {
-    if (!user) return;
-    const idle = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 1500));
-    idle(() => void loadApp());
-  }, [user]);
+  if (status === "redirecting") return null;
+  if (status === "checking" && (readSignedInHint() || Boolean(readStoredEnxovalId()))) {
+    return null;
+  }
 
-  if (user?.mustChangePassword)
-    return (
-      <Suspense fallback={null}>
-        <App />
-      </Suspense>
-    );
-
-  // Enquanto a sessão carrega, só quem já abriu um enxoval neste aparelho vê a versão "com conta"
-  // (o app limpa essa marca ao sair). Visitantes já começam com "Entrar" e "Começar minha lista".
-  return <LandingPage signedIn={Boolean(user)} authLoading={loading && Boolean(readStoredEnxovalId())} />;
+  return <LandingPage signedIn={false} authLoading={false} />;
 }

@@ -24,7 +24,7 @@ async function prepare(page: Page) {
   return errors;
 }
 
-for (const width of [375, 1440]) {
+for (const width of [320, 375, 425, 1440]) {
   test.describe(`Chá de Casa Nova em ${width}px`, () => {
     test.use({ viewport: { width, height: width < 600 ? 812 : 1000 } });
 
@@ -42,17 +42,19 @@ for (const width of [375, 1440]) {
         if (path.endsWith('/messages')) {
           posts.push({ path, body: route.request().postDataJSON() }); return route.fulfill({ status: 201, json: { id: 'message' } });
         }
-        if (path === '/api/public/housewarming/lar-da-ana-e-leo') return route.fulfill({ json: data });
+        if (path === '/api/public/housewarming/a1b2c3d4' || path === '/api/public/housewarming/lar-da-ana-e-leo') return route.fulfill({ json: data });
         return route.fulfill({ json: {} });
       });
-      await page.goto('/cha/lar-da-ana-e-leo');
+      await page.goto('/cha/a1b2c3d4/lar-da-ana-e-leo');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(invitation.title);
-      await expect(page.getByRole('button', { name: 'Alguém já escolheu este presente' })).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Este carinho já chegou' })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Reservado' })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Recebido' })).toBeDisabled();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath('public.png'), fullPage: true });
-      await page.getByRole('button', { name: 'Vou presentear com este item' }).click();
-      let dialog = page.getByRole('dialog');
+      await page.getByRole('button', { name: 'Só disponíveis' }).click();
+      await expect(page.getByRole('button', { name: 'Reservado' })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Presentear' }).click();
+      const dialog = page.getByRole('dialog');
       await dialog.getByLabel('Seu nome').fill('Maria');
       await dialog.getByLabel('Seu e-mail').fill('maria@example.invalid');
       await dialog.getByLabel('Seu recado').fill('Um lar cheio de amor!');
@@ -61,23 +63,19 @@ for (const width of [375, 1440]) {
       await expect(page.getByRole('status')).toContainText('Carinho reservado');
       expect(posts[0].body).toMatchObject({ name: 'Maria', email: 'maria@example.invalid', itemId, message: 'Um lar cheio de amor!' });
       expect(posts[0].body.requestId).toMatch(/^[0-9a-f-]{36}$/);
-      await page.getByRole('button', { name: 'Deixar um recado', exact: true }).click();
-      dialog = page.getByRole('dialog');
-      await dialog.getByLabel('Seu nome').fill('Tia Rosa');
-      await dialog.getByLabel('Seu recado').fill('Que venham lindas memórias!');
-      await expect(dialog.getByLabel('Seu e-mail')).toHaveCount(0);
-      await dialog.getByRole('button', { name: 'Enviar recado' }).click();
-      await expect(page.getByRole('status')).toContainText('Seu recado já chegou');
+      await page.getByRole('tab', { name: /Pix/ }).click();
+      await expect(page.getByRole('img', { name: 'QR Code Pix para presentear os moradores' })).toHaveAttribute('src', /^data:image\/png;base64,/);
+      await expect(page.getByLabel('Código Pix copia e cola')).toHaveValue(payload);
+      await expect(page.locator('.housewarming-pix')).toContainText('não recebe o dinheiro nem confirma a transferência');
+      await page.getByLabel('Seu nome').fill('Tia Rosa');
+      await page.getByLabel('Seu recado').fill('Que venham lindas memórias!');
+      await expect(page.getByLabel('Seu e-mail')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Enviar recado' }).click();
+      await expect(page.getByRole('status').first()).toContainText('Seu recado já chegou');
       expect(posts[1].body).toMatchObject({ name: 'Tia Rosa', message: 'Que venham lindas memórias!' });
       expect(posts[1].body.email).toBeUndefined();
-      await page.getByRole('button', { name: 'Presentear via Pix' }).click();
-      dialog = page.getByRole('dialog');
-      await expect(dialog.getByRole('img', { name: 'QR Code Pix para presentear os moradores' })).toHaveAttribute('src', /^data:image\/png;base64,/);
-      await expect(dialog.getByLabel('Código Pix copia e cola')).toHaveValue(payload);
-      await expect(dialog).toContainText('não recebe o dinheiro nem confirma a transferência');
       const a11y = await new AxeBuilder({ page }).analyze();
       expect(a11y.violations.filter(violation => ['serious','critical'].includes(violation.impact ?? ''))).toEqual([]);
-      await dialog.getByRole('button', { name: 'Fechar janela' }).click();
       await expect(page.getByRole('link', { name: 'Começar grátis' })).toHaveAttribute('href', '/comecar');
       expect(errors).toEqual([]);
     });
@@ -93,7 +91,7 @@ for (const width of [375, 1440]) {
         return route.fulfill({ json: {} });
       });
       await page.goto('/cha/lar-da-ana-e-leo');
-      await page.getByRole('button', { name: 'Vou presentear com este item' }).click();
+      await page.getByRole('button', { name: 'Presentear' }).click();
       const dialog = page.getByRole('dialog');
       await dialog.getByLabel('Seu nome').fill('Maria'); await dialog.getByLabel('Seu e-mail').fill('maria@example.invalid');
       await dialog.getByRole('button', { name: 'Reservar este presente' }).click();
@@ -101,7 +99,7 @@ for (const width of [375, 1440]) {
       await expect(dialog.getByLabel('Seu nome')).toHaveValue('Maria');
       available = false; await page.reload();
       await expect(page.getByRole('heading', { name: 'Vamos encontrar esse convite?' })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Vou presentear com este item' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Presentear' })).toHaveCount(0);
       available = true; await page.getByRole('button', { name: 'Tentar de novo' }).click();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(invitation.title);
     });
@@ -121,7 +119,7 @@ for (const width of [375, 1440]) {
         if (path === '/api/billing/status') return route.fulfill({ json: { available: true, plan: 'monthly', status: 'active', accessAllowed: true, isOwner: true, trialUsed: true, trialNotice: null } });
         if (path.endsWith('/housewarming/notifications')) return route.fulfill({ json: { unreadCount: 1, latest: inbox[0] } });
         if (path.endsWith('/housewarming')) {
-          if (request.method() === 'PUT') { const input = request.postDataJSON(); saved = input; itemIds = input.itemIds; list = { ...input, id: 'list' }; }
+          if (request.method() === 'PUT') { const input = request.postDataJSON(); saved = input; itemIds = input.itemIds; list = { ...input, id: 'list', publicCode: 'a1b2c3d4' }; }
           return route.fulfill({ json: { list, itemIds, inbox, unreadCount: 1 } });
         }
         if (path === `/api/items/${itemId}` && request.method() === 'PATCH') {
@@ -132,14 +130,21 @@ for (const width of [375, 1440]) {
       });
       await page.goto(`/app/${homeId}/cha`);
       await expect(page.getByRole('heading', { name: 'Chá de Casa Nova', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: /1\. Convite e data/ }).click();
       await page.getByLabel('Título do Chá').fill('Chá da Ana e do Léo');
-      await page.getByLabel('Nome do link').fill('lar-da-ana-e-leo');
+      await page.getByLabel('Nome do link').fill('Matheus & Ana');
+      await page.getByRole('button', { name: 'Concluir etapa' }).click();
+      await page.getByRole('button', { name: /2\. Presentes da lista/ }).click();
+      await page.getByRole('button', { name: /^Cozinha / }).click();
       await page.getByRole('group', { name: 'Itens do convite' }).getByRole('checkbox').check();
+      await page.getByRole('button', { name: /Confirmar presentes/ }).click();
+      await page.getByRole('button', { name: /3\. Pix e publicação/ }).click();
       await page.getByLabel('Deixar o convite disponível pelo link').check();
+      await page.getByRole('button', { name: 'Concluir etapa' }).click();
       await page.getByRole('button', { name: 'Salvar convite' }).click();
       await expect(page.locator('.housewarming-manager').getByRole('status')).toContainText('Seu Chá está publicado');
-      expect(saved).toMatchObject({ slug: 'lar-da-ana-e-leo', itemIds: [itemId], isPublic: true, pix: null });
-      await expect(page.getByLabel('Link para compartilhar')).toHaveValue(/\/cha\/lar-da-ana-e-leo$/);
+      expect(saved).toMatchObject({ slug: 'matheus-e-ana', itemIds: [itemId], isPublic: true, pix: null });
+      await expect(page.getByRole('button', { name: /Link para compartilhar/ })).toContainText('/cha/a1b2c3d4/matheus-e-ana');
       const inboxTab = page.getByRole('tab', { name: /Recados e reservas/ });
       if (await inboxTab.isVisible()) await inboxTab.click();
       await expect(page.locator('.housewarming-inbox blockquote')).toHaveText('<script>carinho privado</script>');

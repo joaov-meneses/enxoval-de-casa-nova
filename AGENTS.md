@@ -9,13 +9,14 @@ App de enxoval de casa nova. React/Vite em `src/`, API e workers em `server/`, t
 - `npm ci` na primeira vez em cada checkout ou worktree.
 - `npm run lint` (é `tsc --noEmit`), `npm run build`.
 - `npm run dev` (ou `dev:full` com banco), `npm run db:up` / `db:down`.
+- `npm run design:refs` para consultar 3 `DESIGN.md` aleatórios de `https://github.com/VoltAgent/awesome-design-md` (ou slugs indicados com `npm run design:refs -- <slug1> <slug2>` / `--random <n>`).
 - CI em `.github/workflows/ci.yml`.
 
 ## Testes por área
 
 | Área alterada | Comando |
 | --- | --- |
-| Nino (componente, poses) | `npm run test:nino`; Playwright: `npx playwright test tests/nino.spec.ts tests/nino-motion.spec.ts` |
+| Nino (movimento nas telas públicas) | `npx playwright test tests/nino-motion.spec.ts` |
 | Planejamento e compras | `npm run test:purchase-plan`, `npm run test:room-suggestions`, `npm run test:planning-db` |
 | Rotas do app | `npm run test:app-routes` |
 | Analytics | `npm run test:analytics` |
@@ -39,11 +40,17 @@ Cada entrega é documentada em português em `docs/` (data, o que mudou, como va
 
 ## Não editar
 
-`.env*` (edite `.env.example`), `package-lock.json` (use `npm install`), `dist/`, `node_modules/`, `design/inventario/capturas-brutas/`.
+`package-lock.json` (use `npm install`), `dist/`, `node_modules/`, `design/inventario/capturas-brutas/`.
 
 ## Cuidados do domínio
 
 Dados pessoais, documentos, pagamentos e notas fiscais pedem revisão de segurança. Respeite `prefers-reduced-motion`. Em mudanças de interface, verifique as telas afetadas em 320, 375 e 425 px e execute os testes Playwright existentes aplicáveis; relate limitações e verificações não executadas. Cores são `--cm-*` em `src/index.css`; tema Linho Terracota; fontes Fraunces + Nunito.
+
+Em melhorias visuais ou de interface:
+- Sempre consultar **3 `DESIGN.md` aleatórios** de `https://github.com/VoltAgent/awesome-design-md` **e/ou os indicados pelo usuário** via `npm run design:refs` (ex.: `npm run design:refs`, `npm run design:refs -- <slug>`, `npm run design:refs -- <slug> --random 3`).
+- Usar as referências apenas como inspiração estrutural e de UX (hierarquia, espaçamento, ritmo, estados vazios/erro, micro-interações), **nunca copiar cores, fontes, logos ou textos de terceiros**; traduzir tudo para o `DESIGN.md` do Casa Mia (`--cm-*` em `src/index.css`, tema Linho Terracota, Fraunces + Nunito) e `docs/branding-casa-mia.md`.
+- Nunca salvar arquivos `DESIGN.md` de terceiros dentro do repositório (o script grava apenas em diretório temporário do sistema).
+- Relatar na resposta quais referências foram consultadas e o que inspirou ou foi descartado pelo filtro da marca.
 
 ## Codex
 
