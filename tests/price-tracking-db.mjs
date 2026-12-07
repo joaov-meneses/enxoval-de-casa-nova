@@ -7,6 +7,7 @@ import express from "express";
 import pg from "pg";
 
 process.env.MAIL_DRIVER = "memory";
+process.env.PRICE_ALERT_EMAILS = "true";
 const { getPool } = await import("../server/database.ts");
 const { migrateDatabase } = await import("../server/migrations.ts");
 const { registerApiRoutes } = await import("../server/routes.ts");
