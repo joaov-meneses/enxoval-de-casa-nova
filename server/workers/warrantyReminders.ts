@@ -23,7 +23,7 @@ interface DueRow {
 /** Uma rodada: um e-mail por pessoa com todas as garantias que entraram na janela de 30 ou de 7 dias. */
 export async function sendWarrantyReminders(now = new Date()) {
   const summary = { items: 0, emails: 0 };
-  if (!canDeliverMail()) return summary;
+  if (process.env.WARRANTY_EMAIL_ALERTS !== 'true' || !canDeliverMail()) return summary;
   const due = await getPool().query<DueRow>(`
     SELECT i.id AS item_id, i.name AS item_name, e.name AS enxoval_name,
       to_char(i.warranty_until, 'YYYY-MM-DD') AS warranty_until,
