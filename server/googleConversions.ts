@@ -53,17 +53,25 @@ async function postPurchase(env: NodeJS.ProcessEnv, fetchImpl: typeof fetch, ded
  */
 export async function sendPurchaseConversion(session: Stripe.Checkout.Session, deps: { fetch?: typeof fetch; env?: NodeJS.ProcessEnv } = {}) {
   const env = deps.env ?? process.env;
-  if (!googleConversionsConfigured(env)) return false;
   if (session.mode === 'subscription') return false;
   if (session.payment_status !== 'paid' || !session.amount_total || !session.currency) return false;
   const userId = session.client_reference_id ?? session.metadata?.userId;
   if (!userId) return false;
+  const plan = session.metadata?.plan ?? 'pass';
+  const firstSeen = await getPool().query(
+    "INSERT INTO stripe_events (id, type) VALUES ($1, 'posthog_purchase') ON CONFLICT (id) DO NOTHING", [`posthog:${session.id}`]);
+  if (firstSeen.rowCount) {
+    captureServerEvent(userId, 'subscription_payment_succeeded', {
+      plan, amount_cents: session.amount_total, currency: session.currency.toUpperCase(),
+    });
+  }
+  if (!googleConversionsConfigured(env)) return false;
   const user = (await getPool().query<{ ga_client_id: string | null; ad_consent_at: Date | null }>(
     'SELECT ga_client_id, ad_consent_at FROM users WHERE id::text = $1', [userId])).rows[0];
   if (!user?.ga_client_id || !user.ad_consent_at) return false;
   const body = purchasePayload({
     clientId: user.ga_client_id, transactionId: session.id, amountCents: session.amount_total,
-    currency: session.currency, plan: session.metadata?.plan ?? 'pass',
+    currency: session.currency, plan,
   });
   if (!await postPurchase(env, deps.fetch ?? fetch, `ga4:${session.id}`, body)) return false;
   getLogger().info({ event: 'ga4.purchase.sent', stripeSessionId: session.id }, 'Conversão de compra enviada ao GA4.');

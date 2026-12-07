@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Request, Router } from 'express';
 import { getPool, withTransaction, type Queryable } from './database.ts';
 import { asyncHandler, HttpError, rateLimit } from './security.ts';
-import { effectivePlanSql } from './freemium.ts';
+import { effectivePlanSql, subscriptionRequired } from './freemium.ts';
 import { parseHousewarmingPix, housewarmingPixPayload } from './housewarmingPix.ts';
 import type { AuthUser } from '../src/types.ts';
 import type { HousewarmingEntry, HousewarmingSettings } from '../src/housewarming.ts';
@@ -194,12 +194,18 @@ interface Deps {
   requireEnxovalMember: (db: Queryable, userId: string, enxovalId: string) => Promise<'owner' | 'editor'>;
 }
 export function registerHousewarmingRoutes(router: Router, deps: Deps) {
-  async function authorize(req: Request, db: Queryable, owner = false) {
+  async function authorize(req: Request, db: Queryable, owner = false, requirePaid = false) {
     const id = uuid(req.params.id);
     const user = await deps.requireUser(req);
     const role = await deps.requireEnxovalMember(db, user.id, id);
+    const planResult = await db.query<{ plan: string }>(
+      `SELECT ${effectivePlanSql('u')} AS plan FROM enxovais e JOIN users u ON u.id = e.owner_id WHERE e.id = $1`,
+      [id],
+    );
+    const plan = planResult.rows[0]?.plan ?? 'free';
+    if (requirePaid && plan === 'free') throw subscriptionRequired();
     if (owner && role !== 'owner') throw new HttpError(403, 'Só quem criou o enxoval pode configurar o Chá e liberar reservas.');
-    return { id, user };
+    return { id, user, plan };
   }
   router.get('/enxovais/:id/housewarming', asyncHandler(async (req, res) => {
     const { id } = await authorize(req, getPool());
@@ -213,7 +219,7 @@ export function registerHousewarmingRoutes(router: Router, deps: Deps) {
     const input = parseHousewarmingSettings(req.body);
     try {
       const result = await withTransaction(async db => {
-        const { id, user } = await authorize(req, db, true);
+        const { id, user } = await authorize(req, db, true, true);
         await db.query('SELECT id FROM enxovais WHERE id = $1 FOR UPDATE', [id]);
         const valid = await db.query('SELECT id FROM items WHERE enxoval_id = $1 AND id = ANY($2::uuid[])', [id, input.itemIds]);
         if (valid.rowCount !== input.itemIds.length) throw new HttpError(400, 'Escolha apenas itens deste enxoval.');
@@ -245,7 +251,11 @@ export function registerHousewarmingRoutes(router: Router, deps: Deps) {
     }
   }));
   router.get('/enxovais/:id/housewarming/notifications', asyncHandler(async (req, res) => {
-    const { id } = await authorize(req, getPool());
+    const { id, plan } = await authorize(req, getPool());
+    if (plan === 'free') {
+      res.json({ unreadCount: 0, latest: null });
+      return;
+    }
     const data = await management(getPool(), id);
     res.json({ unreadCount: data.unreadCount, latest: data.inbox.find(entry => !entry.readAt && !entry.cancelledAt) ?? null });
   }));
@@ -253,7 +263,7 @@ export function registerHousewarmingRoutes(router: Router, deps: Deps) {
     if (!Array.isArray(req.body?.ids) || req.body.ids.length > 100) throw new HttpError(400, 'Selecione até 100 novidades.');
     const ids = req.body.ids.map(uuid);
     await withTransaction(async db => {
-      const { id } = await authorize(req, db);
+      const { id } = await authorize(req, db, false, true);
       for (const table of ['housewarming_reservations', 'housewarming_messages']) {
         await db.query(`UPDATE ${table} SET read_at = now() WHERE read_at IS NULL AND id = ANY($1::uuid[])
           AND list_id IN (SELECT id FROM housewarming_lists WHERE enxoval_id = $2)`, [ids, id]);
@@ -264,7 +274,7 @@ export function registerHousewarmingRoutes(router: Router, deps: Deps) {
   router.delete('/enxovais/:id/housewarming/reservations/:reservationId', asyncHandler(async (req, res) => {
     const reservationId = uuid(req.params.reservationId);
     await withTransaction(async db => {
-      const { id } = await authorize(req, db, true);
+      const { id } = await authorize(req, db, true, true);
       const list = (await db.query<{ id: string }>('SELECT id FROM housewarming_lists WHERE enxoval_id = $1 FOR UPDATE', [id])).rows[0];
       const reservation = list && (await db.query('SELECT * FROM housewarming_reservations WHERE id = $1 AND list_id = $2', [reservationId, list.id])).rows[0];
       if (!reservation) throw new HttpError(404, 'Reserva não encontrada.');

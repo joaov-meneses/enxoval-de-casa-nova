@@ -531,8 +531,6 @@ async function requireEnxovalMember(queryable: Queryable, userId: string, enxova
   `, [enxovalId, userId]);
 
   if (!result.rows[0]) throw new HttpError(404, 'Enxoval não encontrado.');
-  const owner = await queryable.query<{plan: string}>(`SELECT ${effectivePlanSql('u')} AS plan FROM enxovais e JOIN users u ON u.id = e.owner_id WHERE e.id = $1`, [enxovalId]);
-  if (owner.rows[0]?.plan === 'free') throw subscriptionRequired();
   return result.rows[0].role;
 }
 async function requireEnxovalOwner(queryable: Queryable, userId: string, enxovalId: string) {
@@ -613,8 +611,7 @@ async function fetchBootstrap(user: AuthUser, requestedEnxovalId?: string): Prom
   const enxovais = await fetchEnxovais(getPool(), user.id);
   // Um enxoval pedido que a pessoa não acessa mais (ex.: ela foi removida como convidada) cai no primeiro da lista.
   const activeEnxovalId = enxovais.find(enxoval => enxoval.id === requestedEnxovalId)?.id ?? enxovais[0]?.id;
-  const access = activeEnxovalId ? await getPool().query<{plan: string}>(`SELECT ${effectivePlanSql('u')} AS plan FROM enxovais e JOIN users u ON u.id = e.owner_id WHERE e.id = $1`, [activeEnxovalId]) : null;
-  const workspace = activeEnxovalId && access?.rows[0]?.plan !== 'free'
+  const workspace = activeEnxovalId
     ? await fetchWorkspace(getPool(), user.id, activeEnxovalId)
     : null;
 
@@ -1455,7 +1452,6 @@ export function registerApiRoutes(app: Express, options?: { googleEndpoints?: Go
     const user = await requireCurrentUser(req);
     const candidate = req.query.enxovalId ?? req.body?.enxovalId ?? req.path.match(/^\/enxovais\/([^/]+)/)?.[1];
     if (typeof candidate === 'string') await requireEnxovalMember(getPool(), user.id, candidate);
-    else if (user.plan === 'free') throw subscriptionRequired();
     next();
   }));
   registerAdminRoutes(router);
@@ -1748,12 +1744,6 @@ export function registerApiRoutes(app: Express, options?: { googleEndpoints?: Go
     // O cadastro não pede o nome; o funil pergunta e ele chega aqui, junto do plano.
     const userName = plan ? parseUserName(req.body?.userName) : null;
 
-    if (user.plan === 'free' && plan && profile) {
-      await saveOnboardingDraft(user.id, name, plan, profile, userName);
-      res.status(202).json({ completed: true, requiresCheckout: true });
-      return;
-    }
-
     const workspace = await createEnxovalForUser(user.id, name, { useDefaultTemplate, plan, profile, userName });
     res.status(201).json(workspace);
   }));
@@ -1861,6 +1851,7 @@ export function registerApiRoutes(app: Express, options?: { googleEndpoints?: Go
     const email = normalizeEmail(req.body?.email);
     if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(email)) throw new HttpError(400, 'E-mail inválido.');
     await requireEnxovalOwner(getPool(), user.id, req.params.id);
+    if (user.plan === 'free') throw subscriptionRequired();
     if (email === user.email) throw new HttpError(409, 'Você já é o dono deste enxoval.');
 
     const base = appBaseUrl();

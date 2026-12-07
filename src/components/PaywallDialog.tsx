@@ -86,11 +86,18 @@ export function PaywallDialog({
       setError("");
       setIsPlansOpen(true);
     };
+    const onSubscriptionRequired = () => {
+      capture('plans_viewed', { source: 'subscription_required' });
+      setError("");
+      setIsPlansOpen(true);
+    };
     window.addEventListener(LIMIT_REACHED_EVENT, onLimit);
     window.addEventListener(OPEN_PLANS_EVENT, onOpenPlans);
+    window.addEventListener("casamia:subscription-required", onSubscriptionRequired);
     return () => {
       window.removeEventListener(LIMIT_REACHED_EVENT, onLimit);
       window.removeEventListener(OPEN_PLANS_EVENT, onOpenPlans);
+      window.removeEventListener("casamia:subscription-required", onSubscriptionRequired);
     };
   }, []);
 
@@ -130,6 +137,7 @@ export function PaywallDialog({
   };
 
   const subscribe = async (plan: PaidPlanOffer["id"]) => {
+    capture('plan_selected', { plan, source: limit ? 'limit' : 'paywall' });
     setPendingPlan(plan);
     setError("");
     try {

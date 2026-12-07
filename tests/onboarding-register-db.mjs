@@ -346,23 +346,26 @@ try {
   assert.equal(rejectedEnxovais, 0, "nenhuma das rejeições deixou um enxoval pela metade");
   console.log(`PASS: ${rejections.length} planos recusados em POST /enxovais (plano ou respostas inválidos) não deixam rastro.`);
 
-  // Após as rejeições, a conta gratuita salva o plano como rascunho até concluir o checkout.
+  // Após as rejeições, a conta gratuita cria o 1º enxoval cortado aos limites do plano gratuito (2 ambientes, 10 itens/ambiente).
   const finalAttempt = await post("/enxovais", validPlanBody());
-  assert.equal(finalAttempt.status, 202, JSON.stringify(finalAttempt.data));
-  assert.deepEqual(finalAttempt.data, { completed: true, requiresCheckout: true });
-  const [savedDraft] = await query(
-    "SELECT plan, onboarding_completed_at, onboarding_draft FROM users WHERE id = $1",
+  assert.equal(finalAttempt.status, 201, JSON.stringify(finalAttempt.data));
+  assert.ok(finalAttempt.data.enxoval?.id);
+  assert.equal(finalAttempt.data.categories.length, 2, 'gratuito corta para 2 ambientes');
+  for (const cat of finalAttempt.data.categories) {
+    const count = finalAttempt.data.items.filter(item => item.categoryId === cat.id).length;
+    assert.ok(count <= 10, `ambiente ${cat.name} tem no máximo 10 itens (${count})`);
+  }
+  const [savedUser] = await query(
+    "SELECT plan FROM users WHERE id = $1",
     [rejectUserId],
   );
-  assert.equal(savedDraft.plan, 'free', 'salvar o rascunho não libera acesso pago');
-  assert.ok(savedDraft.onboarding_completed_at);
-  assert.deepEqual(savedDraft.onboarding_draft.plan, validPlanBody().plan);
+  assert.equal(savedUser.plan, 'free', 'criar o enxoval gratuito não libera acesso pago');
   const [{ n: activeEnxovais }] = await query(
     "SELECT count(*)::int AS n FROM enxovais WHERE owner_id = $1",
     [rejectUserId],
   );
-  assert.equal(activeEnxovais, 0, 'o enxoval só é criado após ativar o acesso');
-  console.log("PASS: depois das rejeições, um plano válido é salvo até concluir o checkout.");
+  assert.equal(activeEnxovais, 1, 'o primeiro enxoval é criado no modo gratuito');
+  console.log("PASS: depois das rejeições, um plano válido cria o enxoval dentro dos limites do plano gratuito.");
 } finally {
   if (server)
     await new Promise((resolve, reject) =>

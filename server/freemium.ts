@@ -32,7 +32,6 @@ export async function lockEnxovalLimits(client: PoolClient, enxovalId: string): 
     FOR UPDATE OF e
   `, [enxovalId]);
   if (!result.rows[0]) throw new HttpError(404, 'Enxoval não encontrado.');
-  if (result.rows[0].plan === 'free') throw subscriptionRequired();
   return planLimits(asPlan(result.rows[0].plan));
 }
 
@@ -70,7 +69,6 @@ export async function assertCanAddItem(client: PoolClient, enxovalId: string, ca
 export async function lockUserLimits(client: PoolClient, userId: string): Promise<PlanLimits> {
   const result = await client.query<{ plan: string }>(`SELECT ${effectivePlanSql()} AS plan FROM users WHERE id = $1 FOR UPDATE`, [userId]);
   if (!result.rows[0]) throw new HttpError(401, 'Faça login para continuar.');
-  if (result.rows[0].plan === 'free') throw subscriptionRequired();
   return planLimits(asPlan(result.rows[0].plan));
 }
 

@@ -106,7 +106,7 @@ function apiErrorContext(context: { path: string; method: string; request_id: st
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  if (path === '/api/auth/register') analytics.capture('signup_submit');
+  if (path === '/api/auth/register') analytics.capture('signup_submit', { method: 'email' });
   const started = performance.now();
   const input = { path, method: options.method ?? 'GET', body: options.body, headers: options.headers };
   analytics.captureOperational('application.api.started', { path: input.path, method: input.method });

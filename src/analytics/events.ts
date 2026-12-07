@@ -30,6 +30,7 @@ export const EVENT_PROPERTIES = {
   invitation_sent: [], invitation_accepted: [],
   nino_used: ['feature', 'outcome', 'source'], items_imported: ['count', 'failed', 'stopped', 'catalog_applied'],
   items_exported: ['format', 'count'], plans_viewed: ['source', 'reason'],
+  plan_selected: ['plan', 'source'],
   checkout_started: ['plan'], checkout_failed: ['plan'], checkout_canceled: [],
   subscription_activated: ['plan', 'trial'], subscription_canceled: [],
   billing_portal_opened: [], $pageview: ['route'],
