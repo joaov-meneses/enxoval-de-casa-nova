@@ -73,11 +73,29 @@ try {
     assert.ok(result.data.error, `${label}: a recusa explica o motivo`);
   };
 
-  // Sem plano ativo, a conta existe, mas não acessa o produto.
+  // No plano gratuito, a conta acessa o app dentro dos limites (1 enxoval, 2 ambientes, 10 itens/ambiente).
   const owner = person();
   const ownerUser = await register(owner, "dona@example.invalid");
   assert.equal(ownerUser.plan, 'free');
-  expectLimit(await owner('/enxovais', 'POST', {name: 'Bloqueado'}), 'SUBSCRIPTION_REQUIRED', 'sem cartão');
+  const freeEnxoval = await owner('/enxovais', 'POST', { name: 'Casa Grátis', useDefaultTemplate: true });
+  assert.equal(freeEnxoval.status, 201, JSON.stringify(freeEnxoval.data));
+  const freeEnxovalId = freeEnxoval.data.enxoval.id;
+  assert.equal(freeEnxoval.data.categories.length, 2, 'gratuito corta para 2 ambientes');
+  for (const cat of freeEnxoval.data.categories) {
+    const count = freeEnxoval.data.items.filter(item => item.categoryId === cat.id).length;
+    assert.ok(count <= 10, `ambiente ${cat.name} tem no máximo 10 itens (${count})`);
+  }
+  expectLimit(await owner('/enxovais', 'POST', { name: 'Segundo' }), 'LIMIT_REACHED_ENXOVAIS', '2º enxoval no gratuito');
+  expectLimit(await owner('/categories', 'POST', { enxovalId: freeEnxovalId, name: 'Varanda' }), 'LIMIT_REACHED_ENVIRONMENTS', '3º ambiente no gratuito');
+  const freeCatId = freeEnxoval.data.categories[0].id;
+  let freeCatCount = freeEnxoval.data.items.filter(item => item.categoryId === freeCatId).length;
+  while (freeCatCount < 10) {
+    assert.equal((await owner('/items', 'POST', { enxovalId: freeEnxovalId, categoryId: freeCatId, name: `Item ${freeCatCount}` })).status, 201);
+    freeCatCount++;
+  }
+  expectLimit(await owner('/items', 'POST', { enxovalId: freeEnxovalId, categoryId: freeCatId, name: '11º item' }), 'LIMIT_REACHED_ITEMS', '11º item no gratuito');
+  expectLimit(await owner(`/enxovais/${freeEnxovalId}/invitations`, 'POST', { email: 'par@example.invalid' }), 'SUBSCRIPTION_REQUIRED', 'convite exige plano pago');
+
   await query("UPDATE users SET plan = 'monthly', subscription_status = 'trialing', trial_used = true, trial_started_at = now(), trial_ends_at = now() + interval '48 hours' WHERE id = $1", [ownerUser.id]);
   const created1 = await owner('/enxovais', 'POST', {name: 'Casa', useDefaultTemplate: true});
   assert.equal(created1.status, 201, JSON.stringify(created1.data));
@@ -87,19 +105,35 @@ try {
   const categoryId = created1.data.categories[0].id;
   for (let n = 0; n < 11; n++) assert.equal((await owner('/items', 'POST', {enxovalId, categoryId, name: `Item extra ${n}`})).status, 201);
 
-  // A assinatura do convidado não substitui a do titular do enxoval.
+  // A assinatura do convidado não substitui a do titular do enxoval: quando o titular volta ao gratuito, herda as travas do gratuito.
   const editor = person();
   const editorUser = await register(editor, 'editor@example.invalid');
   await query("UPDATE users SET plan = 'monthly', subscription_status = 'active' WHERE id = $1", [editorUser.id]);
   await query("INSERT INTO enxoval_members (enxoval_id, user_id, role) VALUES ($1, $2, 'editor')", [enxovalId, editorUser.id]);
   assert.equal((await editor(`/enxovais/${enxovalId}`)).status, 200);
   await query("UPDATE users SET subscription_cancel_at_period_end = true WHERE id = $1", [ownerUser.id]);
-  expectLimit(await editor(`/enxovais/${enxovalId}`), 'SUBSCRIPTION_REQUIRED', 'cancelamento agendado bloqueia convidado');
+  assert.equal((await editor(`/enxovais/${enxovalId}`)).status, 200, 'leitura continua liberada no modo gratuito');
+  expectLimit(await editor('/categories', 'POST', {enxovalId, name: 'Varanda'}), 'LIMIT_REACHED_ENVIRONMENTS', 'cancelamento agendado volta às travas do gratuito');
   await query("UPDATE users SET subscription_cancel_at_period_end = false, trial_ends_at = now() - interval '1 second' WHERE id = $1", [ownerUser.id]);
-  expectLimit(await owner(`/enxovais/${enxovalId}`), 'SUBSCRIPTION_REQUIRED', '48 horas encerradas');
-  expectLimit(await editor('/categories', 'POST', {enxovalId, name: 'Varanda'}), 'SUBSCRIPTION_REQUIRED', 'convidado sem acesso após expiração');
+  assert.equal((await owner(`/enxovais/${enxovalId}`)).status, 200, 'leitura continua após fim do trial');
+  expectLimit(await editor('/categories', 'POST', {enxovalId, name: 'Varanda'}), 'LIMIT_REACHED_ENVIRONMENTS', 'convidado herda trava de ambientes após expiração');
   await query("UPDATE users SET subscription_status = 'active' WHERE id = $1", [ownerUser.id]);
   assert.equal((await editor('/categories', 'POST', {enxovalId, name: 'Varanda'})).status, 201);
+
+  // No plano gratuito, o onboarding já cria o 1º enxoval cortado para 2 ambientes e até 10 itens/ambiente.
+  const freeFunnel = person();
+  await register(freeFunnel, 'funil-gratis@example.invalid');
+  const freeAnswers = {...emptyAnswers, name: 'Funil Grátis', moment: 'casal', moveDate: '2027-01-12', moveDateAnswered: true,
+    state: 'BA', housing: 'apartamento', people: 3, rooms: ['cozinha','banheiro','sala','quarto','servico'],
+    owned: 'algumas', style: 'full', budget: '10-25', worries: ['waste'], usage: ['buy'], source: 'instagram'};
+  const freePlan = generatePlan(freeAnswers);
+  const freeFromPlan = await freeFunnel('/enxovais', 'POST', { name: freePlan.enxovalName, plan: toPayload(freePlan), profile: freeAnswers, userName: 'Funil Grátis' });
+  assert.equal(freeFromPlan.status, 201, JSON.stringify(freeFromPlan.data));
+  assert.equal(freeFromPlan.data.categories.length, 2, 'onboarding gratuito corta para 2 ambientes');
+  for (const cat of freeFromPlan.data.categories) {
+    const count = freeFromPlan.data.items.filter(item => item.categoryId === cat.id).length;
+    assert.ok(count <= 10, `onboarding gratuito limita a 10 itens por ambiente (${count})`);
+  }
 
   // O onboarding mantém todos os ambientes e itens durante o trial.
   const answers = {...emptyAnswers, name: 'Funil', moment: 'casal', moveDate: '2027-01-12', moveDateAnswered: true,

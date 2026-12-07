@@ -674,9 +674,6 @@ export function ProfileDialog({
                   setMessage(
                     "Assinatura cancelada. Sua conta e seus dados estão preservados.",
                   );
-                  window.dispatchEvent(
-                    new Event("casamia:subscription-required"),
-                  );
                   onChanged();
                 })
               }

@@ -201,7 +201,7 @@ export async function runPriceTracker(options: PriceTrackerOptions = {}): Promis
         }
       }
 
-      if (outbox.size > 0 && canDeliverMail()) {
+      if (outbox.size > 0 && canDeliverMail() && process.env.PRICE_ALERT_EMAILS === 'true') {
         // Mesmo limite dos e-mails de ciclo de vida: quem já recebeu e-mail hoje recebe o alerta na próxima rodada
         // (o preço não é marcado como avisado, então o alerta continua pendente).
         const { allowed, deferred } = await frequencyGate([...outbox.keys()]);

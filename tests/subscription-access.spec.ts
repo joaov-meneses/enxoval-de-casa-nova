@@ -148,18 +148,17 @@ test('falha ao carregar a conta oferece nova tentativa sem fingir logout', async
   await expect(page.locator('.workspace-app')).toBeVisible();
 });
 
-test('negação explícita invalida imediatamente a verificação anterior', async ({ page }) => {
+test('negação explícita abre o modal de planos sem desmontar o app', async ({ page }) => {
   const api = await workspace(page);
   await expect(page.locator('.workspace-app')).toBeVisible();
-  await api.configure({ delayMs: 1200, status: { accessAllowed: false, plan: 'free', isOwner: false } });
+  await api.configure({ delayMs: 200, status: { accessAllowed: false, plan: 'free', isOwner: false } });
   await page.evaluate(() => window.dispatchEvent(new Event('casamia:subscription-required')));
-  await expect(page.locator('.workspace-app')).toHaveCount(0);
-  await expect(page.locator('.workspace-loading')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Este enxoval está com o acesso bloqueado' })).toBeVisible();
+  await expect(page.locator('.workspace-app')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Planos do Casa Mia' })).toBeVisible();
   await expect(page.locator('.subscription-connection-notice')).toHaveCount(0);
 });
 
-test('resposta antiga de outro enxoval não libera o enxoval bloqueado', async ({ page }) => {
+test('troca de enxoval mantém o app aberto mesmo quando o outro enxoval está no plano gratuito', async ({ page }) => {
   const api = await workspace(page);
   await expect(page.locator('.workspace-app')).toBeVisible();
   await api.configure({ scopes: {
@@ -169,14 +168,13 @@ test('resposta antiga de outro enxoval não libera o enxoval bloqueado', async (
   await focus(page);
   await page.locator('.enxoval-switcher-trigger').click();
   await page.getByRole('menuitem', { name: /Casa compartilhada/ }).click();
-  await expect(page.getByRole('heading', { name: 'Este enxoval está com o acesso bloqueado' })).toBeVisible();
+  await expect(page.locator('.workspace-app')).toBeVisible();
   await expect.poll(() => api.statusResults.filter(scope => scope === 'home').length).toBe(oldResults + 1);
-  await expect(page.locator('.workspace-app')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Este enxoval está com o acesso bloqueado' })).toBeVisible();
+  await expect(page.locator('.workspace-app')).toBeVisible();
 });
 
 for (const plan of ['monthly', 'pass']) {
-  test(`prazo do ${plan} termina mesmo durante falha de rede`, async ({ page }) => {
+  test(`prazo do ${plan} termina mesmo durante falha de rede sem desmontar o app`, async ({ page }) => {
     await page.clock.install({ time: new Date('2026-10-22T12:00:00Z') });
     const api = await workspace(page, { status: { plan, status: plan === 'monthly' ? 'trialing' : null,
       [plan === 'monthly' ? 'trialEndsAt' : 'passExpiresAt']: '2026-10-22T12:00:30Z', trialNotice: null } });
@@ -185,8 +183,7 @@ for (const plan of ['monthly', 'pass']) {
     await focus(page);
     await expect(page.locator('.subscription-connection-notice')).toBeVisible();
     await page.clock.fastForward(31000);
-    await expect(page.locator('.workspace-app')).toHaveCount(0);
-    await expect(page.locator('.subscription-card')).toBeVisible();
+    await expect(page.locator('.workspace-app')).toBeVisible();
   });
 }
 
@@ -200,7 +197,7 @@ test('sessão expirada encerra o app em vez de manter a tela anterior', async ({
 });
 
 for (const pass of [false, true]) {
-  test(`confirmar aviso de ${pass ? 'Passe' : 'trial'} não restaura um acesso revogado durante a confirmação`, async ({ page }) => {
+  test(`confirmar aviso de ${pass ? 'Passe' : 'trial'} mantém o app aberto mesmo se o plano voltar ao gratuito`, async ({ page }) => {
     const future = new Date(Date.now() + 86_400_000).toISOString();
     const api = await workspace(page, { status: pass
       ? { plan: 'pass', passNotice: 'cs_test', passExpiresAt: future, passPayment: { sessionId: 'cs_test', amount: 9900, currency: 'brl' } }
@@ -219,10 +216,8 @@ for (const pass of [false, true]) {
     await expect.poll(() => started).toBe(true);
     await api.configure({ status: { accessAllowed: false, plan: 'free', isOwner: false } });
     await focus(page);
-    await expect(page.getByRole('heading', { name: 'Este enxoval está com o acesso bloqueado' })).toBeVisible();
     release!();
     await expect.poll(() => completed).toBe(true);
-    await expect(page.locator('.workspace-app')).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Este enxoval está com o acesso bloqueado' })).toBeVisible();
+    await expect(page.locator('.workspace-app')).toBeVisible();
   });
 }

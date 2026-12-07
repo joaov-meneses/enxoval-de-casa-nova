@@ -41,7 +41,11 @@ export function PlanSelection({ trialUsed, busy, disabled, onChoose }: {
     ? Math.floor((1 - passOffer.amount / annualMonthlyCost) * 100)
     : 0;
   return <div className="subscription-plan-selection">
-    <RadioGroup asChild value={selected} onValueChange={value => setSelected(value as PaidPlanId)} disabled={busy || disabled} aria-label="Escolha seu plano"><fieldset className="subscription-plan-options" disabled={busy || disabled}>
+    <RadioGroup asChild value={selected} onValueChange={value => {
+      const plan = value as PaidPlanId;
+      setSelected(plan);
+      capture('plan_selected', { plan, source: 'subscription' });
+    }} disabled={busy || disabled} aria-label="Escolha seu plano"><fieldset className="subscription-plan-options" disabled={busy || disabled}>
       <legend className="sr-only">Escolha seu plano</legend>
       {orderedOffers.map(offer => <Label key={offer.id} htmlFor={`subscription-plan-${offer.id}`} className={`subscription-plan-option subscription-plan-${offer.id}${selected === offer.id ? ' is-selected' : ''}${offer.id === 'pass' && selected === 'pass' && !busy && !disabled ? ' subscription-pass-pulse' : ''}`}>
         <RadioGroupItem id={`subscription-plan-${offer.id}`} value={offer.id} className="choice-control" />

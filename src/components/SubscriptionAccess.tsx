@@ -1,15 +1,13 @@
 import { Button } from "@/src/components/ui/button";
-import { FiscalBillingSection } from './FiscalBillingSection';
 import { createContext, useContext, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ApiError, acknowledgePassNotice, formatBillingAmount, acknowledgeTrialNotice, fetchBillingStatus, startCheckout, syncBilling } from '../api';
-import { PlanSelection } from './PlanSelection';
-import { Brand } from './Brand';
+import { ApiError, acknowledgePassNotice, formatBillingAmount, acknowledgeTrialNotice, fetchBillingStatus, syncBilling } from '../api';
+import { OPEN_PLANS_EVENT } from './PaywallDialog';
 import { Dialog } from './Dialog';
 import { isAppPath } from '../appRoute';
 import { cachedSubscriptionStatus, clearSubscriptionStatus, loadSubscriptionStatus, rememberSubscriptionStatus, subscriptionAllowsAccess, subscriptionScope } from '../subscriptionStatus';
 import { WorkspaceLoading } from './WorkspaceLoading';
 import { Nino } from './Nino';
-import { CalendarClock, CreditCard, CircleCheck, ListChecks, Wallet, Users } from "@/src/components/icons";
+import { CalendarClock, CreditCard, CircleCheck } from "@/src/components/icons";
 import './subscription.css';
 
 const SubscriptionCheck = createContext<(() => Promise<boolean>) | null>(null);
@@ -28,9 +26,7 @@ export function SubscriptionAccess({ children, userId, enxovalId, onChanged, onL
   const mounted = useRef(false);
   const retryVerification = useRef<() => void>(() => {});
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
   const [noticeBusy, setNoticeBusy] = useState(false);
-  const [showFiscal, setShowFiscal] = useState(false);
   const [now, setNow] = useState(Date.now());
   const changed = useRef(onChanged);
   changed.current = onChanged;
@@ -95,9 +91,7 @@ export function SubscriptionAccess({ children, userId, enxovalId, onChanged, onL
     const focus = () => void (new URLSearchParams(window.location.search).get('assinatura') === 'sucesso' ? initialize() : refresh());
     retryVerification.current = focus;
     const denied = () => {
-      clearSubscriptionStatus(scope);
-      setSnapshot({ scope, status: null });
-      focus();
+      void refresh();
     };
     const timer = setInterval(focus, 15000);
     window.addEventListener('focus', focus);
@@ -116,19 +110,9 @@ export function SubscriptionAccess({ children, userId, enxovalId, onChanged, onL
     return () => window.clearTimeout(timer);
   }, [status, now]);
 
-  const action = async (plan: 'monthly' | 'pass') => {
-    setBusy(true); setError('');
-    try {
-      const result = await startCheckout(plan);
-      window.location.assign(result.url);
-    } catch (err) { setError(err instanceof Error ? err.message : 'Tente novamente.'); }
-    finally { setBusy(false); }
-  };
-
   const trial = status?.plan === 'monthly' && status.status === 'trialing';
   const passNotice = status?.plan === 'pass' && Boolean(status.passNotice);
   const endsAt = status?.trialEndsAt ? new Date(status.trialEndsAt) : null;
-  const allowed = subscriptionAllowsAccess(status, Math.max(now, Date.now()));
   const deadline = endsAt?.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
   const dismissNotice = async () => {
     if (!status || noticeBusy || (!status.passNotice && (!status.trialNotice || !status.subscriptionId))) return;
@@ -151,38 +135,14 @@ export function SubscriptionAccess({ children, userId, enxovalId, onChanged, onL
   };
   const notice = error || verificationError ? <p role="alert">{error || verificationError}</p> : null;
   if (!status) return <WorkspaceLoading error={verificationError} retrying={checking} onRetry={() => retryVerification.current()} onLogout={onLogout} />;
-  if (!allowed) return <main className="subscription-page"><section className="subscription-card">
-    <div className="subscription-brand-row">
-      <span><Brand /></span>
-      {onLogout && <Button variant="brand" size="brand" type="button" className="subscription-signout" aria-label="Sair da conta" onClick={onLogout}>Sair</Button>}
-    </div>
-    <>
-      <div className={`subscription-intro${status.isOwner ? ' subscription-promise' : ''}`}>
-        <div className="subscription-promise-copy">
-          {status.isOwner && <span className="subscription-eyebrow">{status.trialUsed ? 'SEU PLANEJAMENTO CONTINUA AQUI' : 'SEU PLANO ESTÁ SALVO'}</span>}
-          <h1>{!status.isOwner ? 'Este enxoval está com o acesso bloqueado' : status.trialUsed ? 'Seu lar merece esse cuidado.' : <>Mais casa.<br />Menos correria.</>}</h1>
-          {!status.isOwner && <p>Para liberar o acesso, a pessoa responsável pelo enxoval precisa ativar a assinatura. Sua conta continua ativa e seus dados estão preservados.</p>}
-        </div>
-        {status.isOwner && <div className="subscription-promise-art" aria-hidden="true"><Nino pose="keys" size={120} /><span><CircleCheck size={12} />Feito para seu lar</span></div>}
-      </div>
-      {status.isOwner && <>
-        <ul className="subscription-benefits" aria-label="O que você libera">
-          <li><ListChecks size={20} aria-hidden="true" /><span>Sua lista<br /><strong>personalizada</strong></span></li>
-          <li><Wallet size={20} aria-hidden="true" /><span>Seus gastos<br /><strong>sob controle</strong></span></li>
-          <li><Users size={20} aria-hidden="true" /><span>Todo mundo<br /><strong>planejando junto</strong></span></li>
-        </ul>
-        <PlanSelection trialUsed={status.trialUsed} busy={busy} disabled={!status.available} onChoose={plan => void action(plan)} />
-        {!status.available && <p>O cadastro do cartão está temporariamente indisponível.</p>}
-        {status.fiscalEnabled && <div className="subscription-fiscal-access">
-          <Button type="button" variant="outline" onClick={() => setShowFiscal(current => !current)} aria-expanded={showFiscal}>{showFiscal ? 'Fechar notas fiscais' : 'Minhas notas fiscais'}</Button>
-          {showFiscal && <FiscalBillingSection />}
-        </div>}
-      </>}
-      {notice}
-    </>
-  </section></main>;
 
-  return <SubscriptionCheck.Provider value={async () => subscriptionAllowsAccess(await refresh())}>
+  return <SubscriptionCheck.Provider value={async () => {
+    const fresh = await refresh();
+    if (!fresh) return false;
+    const ok = subscriptionAllowsAccess(fresh);
+    if (!ok) window.dispatchEvent(new Event(OPEN_PLANS_EVENT));
+    return ok;
+  }}>
     {verificationError && <div className="subscription-connection-notice" role="status">
       <span>Não foi possível atualizar seu acesso. Sua lista continua aberta; confira a conexão.</span>
       <Button variant="brand" size="brand" className="button button-outline button-small" disabled={checking} onClick={() => retryVerification.current()}>{checking ? 'Tentando…' : 'Tentar novamente'}</Button>

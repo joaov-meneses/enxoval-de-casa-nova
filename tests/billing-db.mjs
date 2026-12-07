@@ -254,7 +254,7 @@ try {
   await send("customer.subscription.deleted", subscription(user.id, "cus_1", "price_mensal", "canceled"), t0 + 30);
   assert.equal(await planOf("dona@example.invalid"), "free");
   assert.equal((await query("SELECT COUNT(*)::int AS n FROM enxovais WHERE owner_id = $1", [user.id]))[0].n, 2, "os enxovais continuam");
-  assert.equal((await owner("/enxovais", "POST", { name: "Terceiro", useDefaultTemplate: false })).data.code, "SUBSCRIPTION_REQUIRED", "de volta às travas do gratuito");
+  assert.equal((await owner("/enxovais", "POST", { name: "Terceiro", useDefaultTemplate: false })).data.code, "LIMIT_REACHED_ENXOVAIS", "de volta às travas do gratuito");
 
   // Assinatura sem pagamento concluído não libera nada; preço desconhecido também não.
   await send("customer.subscription.created", subscription(user.id, "cus_1", "price_mensal", "incomplete"), t0 + 40);
@@ -295,7 +295,7 @@ try {
   await query("UPDATE users SET pass_expires_at = now() - interval '1 day' WHERE id = $1", [user.id]);
   assert.equal((await owner("/billing/status")).data.plan, "free");
   assert.equal((await owner("/bootstrap")).data.user.plan, "free");
-  assert.equal((await owner("/enxovais", "POST", { name: "Quarto", useDefaultTemplate: false })).data.code, "SUBSCRIPTION_REQUIRED", "Passe vencido volta às travas");
+  assert.equal((await owner("/enxovais", "POST", { name: "Quarto", useDefaultTemplate: false })).data.code, "LIMIT_REACHED_ENXOVAIS", "Passe vencido volta às travas");
   assert.equal((await owner("/billing/status")).data.passExpiresAt, null);
 
   // Comprar o Passe com o mensal ativo cancela o mensal na Stripe; o cancelamento não tira o Passe.
@@ -342,7 +342,9 @@ try {
   const trialSub = subscription(trialUser.id, "cus_trial", "price_mensal", "trialing", {
     id: "sub_trial", trial_start: start, trial_end: start + 48 * 3600
   });
-  assert.equal((await trialOwner('/enxovais', 'POST', {name: 'Sem cartão'})).data.code, 'SUBSCRIPTION_REQUIRED');
+  const freeHouse = await trialOwner('/enxovais', 'POST', {name: 'Gratuito', useDefaultTemplate: false});
+  assert.equal(freeHouse.status, 201, '1º enxoval gratuito é permitido');
+  assert.equal((await trialOwner('/enxovais', 'POST', {name: 'Segundo sem cartão', useDefaultTemplate: false})).data.code, 'LIMIT_REACHED_ENXOVAIS');
   await send('customer.subscription.created', trialSub);
   assert.equal((await trialOwner('/billing/status')).data.accessAllowed, true);
   assert.equal((await trialOwner('/billing/status')).data.trialUsed, true);
@@ -373,17 +375,18 @@ try {
   assert.match(mailOutbox.at(-1).text, /automaticamente/);
   assert.match(mailOutbox.at(-1).text, /Cancelar assinatura/);
   await query("UPDATE users SET trial_ends_at = now() - interval '1 second' WHERE id = $1", [trialUser.id]);
-  assert.equal((await guest(`/enxovais/${houseId}`)).data.code, 'SUBSCRIPTION_REQUIRED', 'expiração bloqueia sem depender do webhook');
+  assert.equal((await guest(`/enxovais/${houseId}`)).status, 200, 'expiração mantém leitura no modo gratuito');
+  assert.equal((await guest('/categories', 'POST', {enxovalId: houseId, name: 'Quarto Extra'})).data.code, 'LIMIT_REACHED_ENVIRONMENTS', 'expiração aplica travas sem depender do webhook');
   await send('customer.subscription.updated', {...trialSub, status: 'active'}, start + 1);
   assert.equal((await guest(`/enxovais/${houseId}`)).status, 200, 'pagamento ativa o acesso');
   await send('customer.subscription.deleted', {...trialSub, status: 'canceled'}, start + 2);
   for (const call of [trialOwner, guest]) {
-    assert.equal((await call(`/enxovais/${houseId}`)).data.code, 'SUBSCRIPTION_REQUIRED');
-    assert.equal((await call(`/items?enxovalId=${houseId}`)).data.code, 'SUBSCRIPTION_REQUIRED');
-    assert.equal((await call('/items', 'POST', {enxovalId: houseId, name: 'Importado'})).data.code, 'SUBSCRIPTION_REQUIRED');
-    const bootstrap = (await call('/bootstrap')).data;
-    assert.deepEqual(bootstrap.items, []); assert.deepEqual(bootstrap.categories, []);
-    assert.equal(bootstrap.enxovais.length, 1, 'mantém o vínculo e a conta');
+    assert.equal((await call(`/enxovais/${houseId}`)).status, 200, 'leitura continua no gratuito');
+    assert.equal((await call(`/items?enxovalId=${houseId}`)).status, 200);
+    assert.equal((await call('/categories', 'POST', {enxovalId: houseId, name: 'Mais um'})).data.code, 'LIMIT_REACHED_ENVIRONMENTS');
+    const bootstrap = (await call(`/bootstrap?enxovalId=${houseId}`)).data;
+    assert.equal(bootstrap.categories.length, 3, 'mantém ambientes já criados');
+    assert.ok(bootstrap.enxovais.length >= 1, 'mantém o vínculo e a conta');
   }
   assert.equal((await query('SELECT count(*)::int AS n FROM categories WHERE enxoval_id = $1', [houseId]))[0].n, 3, 'preserva os dados');
   const reactivation = await trialOwner('/billing/checkout', 'POST', {plan: 'monthly'}, {Origin: base});
@@ -401,8 +404,8 @@ try {
   canceledSubscription.id = 'sub_cancel_api';
   assert.equal((await guest('/billing/cancel', 'POST')).status, 403);
   assert.equal((await trialOwner('/billing/cancel', 'POST')).status, 200);
-  assert.equal((await trialOwner('/billing/status')).data.accessAllowed, false, 'cancelamento bloqueia antes do webhook');
-  assert.equal((await guest(`/enxovais/${houseId}`)).data.code, 'SUBSCRIPTION_REQUIRED');
+  assert.equal((await trialOwner('/billing/status')).data.accessAllowed, false, 'cancelamento revoga acesso pago antes do webhook');
+  assert.equal((await guest('/categories', 'POST', {enxovalId: houseId, name: 'Bloqueado'})).data.code, 'LIMIT_REACHED_ENVIRONMENTS');
 
   // Retorno aprovado abre o enxoval padrão sem novo login e sem depender do webhook.
   const returnCall = person();
@@ -410,10 +413,6 @@ try {
   assert.equal((await returnCall('/bootstrap')).data.user.onboardingCompleted,false);
   const onboardingAnswers = {...emptyAnswers,name:'Retorno',moment:'casal',moveDate:'2027-01-12',moveDateAnswered:true,state:'BA',housing:'apartamento',people:3,rooms:['cozinha','banheiro','sala','quarto','servico'],owned:'algumas',style:'full',budget:'10-25',worries:['waste'],usage:['buy'],source:'instagram'};
   const onboardingPlan = generatePlan(onboardingAnswers);
-  const legacyCompletion = await returnCall('/enxovais','POST',{name:'Enxoval de Casa Nova',plan:toPayload(onboardingPlan),profile:onboardingAnswers,userName:'Retorno'});
-  assert.equal(legacyCompletion.status,202,'tela antiga salva o rascunho sem bloqueio de assinatura');
-  assert.equal(legacyCompletion.data.requiresCheckout,true);
-  assert.equal((await query('SELECT count(*)::int AS n FROM enxovais WHERE owner_id = $1',[returnUser.id]))[0].n,0,'compatibilidade não libera enxoval antes do pagamento');
   assert.equal((await returnCall('/onboarding/complete','POST',{name:'Enxoval de Casa Nova',plan:toPayload(onboardingPlan),profile:onboardingAnswers,userName:'Retorno'})).status,200);
   assert.equal((await returnCall('/bootstrap')).data.user.onboardingCompleted,true,'salva conclusão antes do cartão');
   assert.equal((await returnCall('/bootstrap')).data.user.plan,'free','onboarding não inicia trial');
