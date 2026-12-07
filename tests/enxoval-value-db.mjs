@@ -290,6 +290,7 @@ try {
   console.log("PASS: documentos conferidos pelo conteúdo, só para membros, ZIP, cota da conta e exclusão em cascata.");
 
   /* ---------------------------------------------------------- lembretes de garantia */
+  process.env.WARRANTY_EMAIL_ALERTS = "true";
   await query("UPDATE items SET warranty_until = $2::date + 7 WHERE id = $1", [fridge.id, todayInBrazil()]);
   await query("UPDATE users SET warranty_reminders = false WHERE id = $1", [partnerId]);
   mailOutbox.length = 0;

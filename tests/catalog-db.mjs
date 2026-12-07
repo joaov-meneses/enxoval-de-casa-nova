@@ -357,6 +357,7 @@ try {
   );
   await db.query("UPDATE items SET tracked_product_id = $1 WHERE id = $2", [product, withPlan["Geladeira"].id]);
   process.env.MAIL_DRIVER = "memory";
+  process.env.PRICE_ALERT_EMAILS = "true";
   mailOutbox.length = 0;
   const scrapeAt = (priceCents) => async (url) => ({ url, domain: "loja-teste.com.br", title: "Geladeira", currency: "BRL", inStock: true, priceCents, pixPriceCents: null });
   const noSleep = async () => undefined;
