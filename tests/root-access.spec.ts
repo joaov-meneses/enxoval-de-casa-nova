@@ -181,9 +181,10 @@ test.describe("Bloqueio da página inicial (/) quando logado", () => {
     signedIn = false;
     await page.goto("/");
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole("link", { name: /Começar minha lista/i }).first()).toBeVisible();
-    await page.getByRole("button", { name: "Abrir menu" }).click();
-    await expect(page.getByRole("link", { name: "Entrar" }).first()).toBeVisible();
+    const headerCta = page.locator("header").getByRole("link", { name: "Começar minha lista" });
+    await expect(headerCta).toBeVisible();
+    await expect(headerCta).toHaveAttribute("href", "/login");
+    await expect(page.locator("header").getByRole("link", { name: "Entrar" })).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem("casamia.signedIn"))).toBeNull();
   });
 });
