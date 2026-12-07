@@ -1,7 +1,7 @@
 import { Card } from "@/src/components/ui/card";
 import { Badge } from "@/src/components/ui/badge";
 import { Accordion } from "radix-ui";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   BedDouble,
@@ -82,6 +82,28 @@ const PLANS: Plan[] = PAID_PLAN_OFFERS.map((offer) => ({
   cta: offer.id === "pass" ? "Escolher o Passe" : "Começar teste de 2 dias",
 }));
 
+type MoveHorizon = "fast" | "mid" | "open";
+
+const MOVE_HORIZONS: Array<{ id: MoveHorizon; label: string; recommended: PaidPlanId; message: string }> = [
+  {
+    id: "fast",
+    label: "Até 2 meses",
+    recommended: "monthly",
+    message: "Para reta final até 2 meses, o Mensal (R$ 29,90/mês) sai mais em conta.",
+  },
+  {
+    id: "mid",
+    label: "3 a 12 meses",
+    recommended: "pass",
+    message: "Para 3 a 12 meses, o Passe (R$ 99 único) custa o mesmo que 3 meses e economiza até R$ 259.",
+  },
+  {
+    id: "open",
+    label: "Sem data",
+    recommended: "pass",
+    message: "Sem data definida, o Passe te dá 12 meses tranquilos sem fatura recorrente.",
+  },
+];
 const HERO_BENEFITS = [
   "Quantidades na medida da casa",
   "Aviso de itens repetidos",
@@ -138,13 +160,6 @@ function RoomProgress() {
   );
 }
 
-const MOCK_ITEMS = [
-  { name: "Colchão", room: "Quarto", done: true },
-  { name: "Chuveiro e ducha", room: "Banheiro", done: true },
-  { name: "Panela de pressão", room: "Cozinha", done: true },
-  { name: "Jogo de toalhas", room: "Banheiro", done: false },
-];
-
 /**
  * Os espaços que a frase do hero percorre, na ordem em que aparecem. São só quatro de propósito:
  * três trocas de 1,5 s somam 4,5 s, abaixo dos 5 s de movimento automático que o DESIGN.md e a
@@ -192,69 +207,18 @@ function RotatingPlace() {
   );
 }
 
-/** Prévia do app: a porta em arco enche de luz conforme os itens são conquistados. */
+/** Prévia real da tela principal do app (Meu Lar) com dados ilustrativos. */
 function AppMock() {
   return (
-    <div className="cm-mock" aria-hidden="true">
-      <div className="cm-mock-top">
-        <span>Meu Lar</span>
-        <small>Apê da Ana e do Léo</small>
-      </div>
-      <div className="cm-mock-door">
-        <svg viewBox="0 0 120 150" width="96" height="120">
-          <defs>
-            <clipPath id="cm-arch">
-              <path d="M16 142 V62 a44 44 0 0 1 88 0 V142 Z" />
-            </clipPath>
-            <linearGradient id="cm-glow" x1="0" y1="1" x2="0" y2="0">
-              <stop offset="0" stopColor="#fcc97a" />
-              <stop offset="1" stopColor="#fff3d6" />
-            </linearGradient>
-          </defs>
-          <path d="M16 142 V62 a44 44 0 0 1 88 0 V142 Z" fill="#f6e7d2" />
-          <rect
-            x="0"
-            y="64"
-            width="120"
-            height="90"
-            fill="url(#cm-glow)"
-            clipPath="url(#cm-arch)"
-          />
-          <path
-            d="M16 142 V62 a44 44 0 0 1 88 0 V142 Z"
-            fill="none"
-            stroke="#a34c30"
-            strokeWidth="6"
-            strokeLinejoin="round"
-          />
-          <rect x="8" y="140" width="104" height="9" rx="4" fill="#a34c30" />
-        </svg>
-        <div>
-          <strong>8 de 12</strong>
-          <span>itens do Primeiro Dia</span>
-        </div>
-      </div>
-      <p className="cm-mock-shared">
-        <span className="cm-mock-avatars">
-          <span>A</span>
-          <span>L</span>
-        </span>
-        Ana e Léo editam esta lista
-      </p>
-      <ul className="cm-mock-list">
-        {MOCK_ITEMS.map((item) => (
-          <li key={item.name} className={item.done ? "is-done" : undefined}>
-            <span className="cm-mock-check">
-              {item.done && <Check size={13} strokeWidth={3} />}
-            </span>
-            <span className="cm-mock-name">{item.name}</span>
-            <small>{item.room}</small>
-          </li>
-        ))}
-      </ul>
-      <p className="cm-mock-note">
-        Mais uma peça no lugar! A sua casa está tomando forma.
-      </p>
+    <div className="cm-mock cm-mock-shot">
+      <img
+        src="/images/como-funciona/passo-2-plano.webp"
+        alt="Tela principal Meu Lar do Casa Mia mostrando 43% conquistado, valores investidos, ambientes e a barra de navegação inferior."
+        width={750}
+        height={1624}
+        fetchPriority="high"
+        decoding="async"
+      />
     </div>
   );
 }
@@ -263,6 +227,19 @@ export function LandingPage({ signedIn, authLoading = false }: { signedIn: boole
   const [menuOpen, setMenuOpen] = useState(false);
   // No topo o menu fica sem fundo; ao rolar, vira a barra de vidro.
   const [scrolled, setScrolled] = useState(false);
+  const [moveHorizon, setMoveHorizon] = useState<MoveHorizon>("mid");
+  const activeHorizon = MOVE_HORIZONS.find((h) => h.id === moveHorizon) ?? MOVE_HORIZONS[1];
+  const orderedPlans = [...PLANS].sort((a, b) => (a.id === activeHorizon.recommended ? -1 : b.id === activeHorizon.recommended ? 1 : 0));
+  const navRef = useRef<HTMLElement>(null);
+  const [navPill, setNavPill] = useState({ left: 0, width: 0, visible: false });
+  const moveNavPill = (el: HTMLElement) => {
+    const nav = navRef.current;
+    if (!nav || window.innerWidth <= 920) return;
+    const nr = nav.getBoundingClientRect();
+    const ar = el.getBoundingClientRect();
+    setNavPill({ left: ar.left - nr.left, width: ar.width, visible: true });
+  };
+  const hideNavPill = () => setNavPill((prev) => (prev.visible ? { ...prev, visible: false } : prev));
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
     onScroll();
@@ -292,27 +269,40 @@ export function LandingPage({ signedIn, authLoading = false }: { signedIn: boole
           <Brand />
         </a>
         <nav
+          ref={navRef}
           className={`cm-nav${menuOpen ? " is-open" : ""}`}
+          onMouseLeave={hideNavPill}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) hideNavPill();
+          }}
           aria-label="Navegação principal"
         >
-          <a href="#como-funciona" onClick={() => { trackLandingCta('view_how_it_works', 'navigation'); closeMenu(); }}>
+          <span
+            className={`cm-nav-pill${navPill.visible ? " is-visible" : ""}`}
+            aria-hidden="true"
+            style={{
+              width: `${navPill.width}px`,
+              transform: `translateX(${navPill.left}px)`,
+            }}
+          />
+          <a href="#como-funciona" onMouseEnter={(e) => moveNavPill(e.currentTarget)} onFocus={(e) => moveNavPill(e.currentTarget)} onClick={() => { trackLandingCta('view_how_it_works', 'navigation'); closeMenu(); }}>
             Como funciona
           </a>
-          <a href="#nino" onClick={() => { trackLandingCta('view_nino', 'navigation'); closeMenu(); }}>
+          <a href="#nino" onMouseEnter={(e) => moveNavPill(e.currentTarget)} onFocus={(e) => moveNavPill(e.currentTarget)} onClick={() => { trackLandingCta('view_nino', 'navigation'); closeMenu(); }}>
             O Nino
           </a>
-          <a href="#planos" onClick={() => { trackLandingCta('view_pricing', 'navigation'); closeMenu(); }}>
+          <a href="#planos" onMouseEnter={(e) => moveNavPill(e.currentTarget)} onFocus={(e) => moveNavPill(e.currentTarget)} onClick={() => { trackLandingCta('view_pricing', 'navigation'); closeMenu(); }}>
             Preços
           </a>
-          {!authLoading && <a className={`cm-nav-login cm-btn ${signedIn ? "cm-btn-primary is-signed-in" : "cm-login-secondary"}`} href={signedIn ? "/app" : "/login"} onClick={() => trackLandingCta(signedIn ? 'open_app' : 'login', 'navigation')}>
-            {signedIn ? <><Home size={18} /> Acessar meu lar</> : "Entrar"}
+          {!authLoading && signedIn && <a className="cm-nav-login cm-btn cm-btn-primary is-signed-in" href="/app" onClick={() => trackLandingCta('open_app', 'navigation')}>
+            <Home size={18} /> Acessar meu lar
           </a>}
         </nav>
         <div className="cm-header-actions">
-          {!authLoading && <a className={`cm-login cm-btn cm-btn-sm ${signedIn ? "cm-btn-primary is-signed-in" : "cm-login-secondary"}`} href={signedIn ? "/app" : "/login"} onClick={() => trackLandingCta(signedIn ? 'open_app' : 'login', 'header')}>
-            {signedIn ? <><Home size={18} /> Acessar meu lar</> : "Entrar"}
+          {!authLoading && signedIn && <a className="cm-login cm-btn cm-btn-sm cm-btn-primary is-signed-in" href="/app" onClick={() => trackLandingCta('open_app', 'header')}>
+            <Home size={18} /> Acessar meu lar
           </a>}
-          {!signedIn && !authLoading && <a className="cm-btn cm-btn-primary cm-btn-sm" href={start} onClick={() => trackStart('header')}>
+          {!signedIn && !authLoading && <a className="cm-btn cm-btn-primary cm-btn-sm" href="/login" onClick={() => trackStart('header')}>
             Começar minha lista
           </a>}
           <button
@@ -447,31 +437,52 @@ export function LandingPage({ signedIn, authLoading = false }: { signedIn: boole
           <div className="cm-heading">
             <span className="cm-eyebrow">Preços</span>
             <h2>Um ano de casa nova num pagamento só, ou um mês de cada vez.</h2>
-            <p>Sem letras miúdas: você monta a lista primeiro e escolhe a assinatura depois.</p>
+            <p>Quando vocês vão se mudar? Toque no prazo e veja qual plano compensa mais.</p>
           </div>
-          <div className="cm-plans">
-            {PLANS.map((plan) => (
-              <Card key={plan.id} asChild className="block gap-0"><article
-                className={`cm-plan${plan.featured ? " is-featured" : ""}`}
+          <div className="cm-plan-horizon" role="group" aria-label="Quando vocês vão se mudar?">
+            {MOVE_HORIZONS.map((horizon) => (
+              <button
+                key={horizon.id}
+                type="button"
+                className={`cm-plan-chip${moveHorizon === horizon.id ? " is-active" : ""}`}
+                aria-pressed={moveHorizon === horizon.id}
+                onClick={() => setMoveHorizon(horizon.id)}
               >
-                {plan.badge && (
-                  <Badge asChild variant="outline"><span className="cm-plan-badge">{plan.badge}</span></Badge>
-                )}
-                <h3>{plan.name}</h3>
-                <p className="cm-plan-price">
-                  <strong>{plan.price}</strong>
-                  {plan.per && <span>{plan.per}</span>}
-                </p>
-                <p className="cm-plan-billing">{plan.billing}</p>
-                <a
-                  className={`cm-btn ${plan.featured ? "cm-btn-primary" : "cm-btn-outline"}`}
-                  href={`${start}?plano=${PLAN_URL_VALUE[plan.id]}`}
-                  onClick={() => trackStart('pricing')}
-                >
-                  {signedIn || authLoading ? `Ver o ${plan.name} no app` : plan.cta}
-                </a>
-              </article></Card>
+                {horizon.label}
+              </button>
             ))}
+          </div>
+          <p className="cm-plan-rec" aria-live="polite">
+            {activeHorizon.message}
+          </p>
+          <div className="cm-plans">
+            {orderedPlans.map((plan) => {
+              const isRecommended = plan.id === activeHorizon.recommended;
+              return (
+                <Card key={plan.id} asChild className="block gap-0"><article
+                  className={`cm-plan${isRecommended ? " is-featured" : ""}`}
+                >
+                  <div className="cm-plan-top">
+                    <h3>{plan.name}</h3>
+                    {isRecommended && (
+                      <Badge asChild variant="outline"><span className="cm-plan-badge">Recomendado para você</span></Badge>
+                    )}
+                  </div>
+                  <p className="cm-plan-price">
+                    <strong>{plan.price}</strong>
+                    {plan.per && <span>{plan.per}</span>}
+                  </p>
+                  <p className="cm-plan-billing">{plan.billing}</p>
+                  <a
+                    className={`cm-btn ${isRecommended ? "cm-btn-primary" : "cm-btn-outline"}`}
+                    href={`${start}?plano=${PLAN_URL_VALUE[plan.id]}`}
+                    onClick={() => trackStart('pricing')}
+                  >
+                    {signedIn || authLoading ? `Ver o ${plan.name} no app` : plan.cta}
+                  </a>
+                </article></Card>
+              );
+            })}
           </div>
           <div className="cm-plan-includes">
             <h3>Os dois planos liberam tudo</h3>
@@ -522,32 +533,50 @@ export function LandingPage({ signedIn, authLoading = false }: { signedIn: boole
       </main>
 
       <footer className="cm-footer cm-wrap">
-        <div className="cm-footer-brand">
-          <a
-            href="/"
-            className="brand-link"
-            aria-label="Casa Mia, página inicial"
-          >
-            <Brand />
-          </a>
-          <p>Feito com carinho para quem está montando o próprio cantinho.</p>
-        </div>
-        <nav className="cm-footer-links" aria-label="Rodapé">
-          <a href="#como-funciona" onClick={() => trackLandingCta('view_how_it_works', 'footer')}>Como funciona</a>
-          <a href="#planos" onClick={() => trackLandingCta('view_pricing', 'footer')}>Preços</a>
-          <a href="/como-o-nino-escolhe">Como o Nino escolhe</a>
-          <a href="/privacidade">Privacidade</a>
-          <a href="/termos">Termos de Uso</a>
-          <a href="/reembolso">Cancelamento e reembolso</a>
-          {consentRequired() && (
-            <a href="/privacidade" onClick={(event) => { event.preventDefault(); openConsentPreferences(); }}>
-              Preferências de privacidade
+        <div className="cm-footer-top">
+          <div className="cm-footer-brand">
+            <a
+              href="/"
+              className="brand-link"
+              aria-label="Casa Mia, página inicial"
+            >
+              <Brand />
             </a>
+            <p>Feito com carinho para quem está montando o próprio cantinho.</p>
+          </div>
+          <nav className="cm-footer-cols" aria-label="Rodapé">
+            <div className="cm-footer-col">
+              <p className="cm-footer-col-title">Produto</p>
+              <ul className="cm-footer-list">
+                <li><a href="#como-funciona" onClick={() => trackLandingCta('view_how_it_works', 'footer')}>Como funciona</a></li>
+                <li><a href="#planos" onClick={() => trackLandingCta('view_pricing', 'footer')}>Preços</a></li>
+                <li><a href="/como-o-nino-escolhe">Como o Nino escolhe</a></li>
+              </ul>
+            </div>
+            <div className="cm-footer-col">
+              <p className="cm-footer-col-title">Legal</p>
+              <ul className="cm-footer-list">
+                <li><a href="/privacidade">Privacidade</a></li>
+                <li><a href="/termos">Termos de Uso</a></li>
+                <li><a href="/reembolso">Cancelamento e reembolso</a></li>
+              </ul>
+            </div>
+          </nav>
+        </div>
+        <div className="cm-footer-bottom">
+          <span className="cm-footer-copy">
+            © {new Date().getFullYear()} Casa Mia
+          </span>
+          {consentRequired() && (
+            <button
+              type="button"
+              className="cm-footer-pref"
+              onClick={() => openConsentPreferences()}
+            >
+              Preferências de privacidade
+            </button>
           )}
-        </nav>
-        <span className="cm-footer-copy">
-          © {new Date().getFullYear()} Casa Mia
-        </span>
+        </div>
       </footer>
     </div>
   );

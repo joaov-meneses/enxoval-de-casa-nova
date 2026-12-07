@@ -3,46 +3,46 @@ import { Check } from "./landing-icons";
 
 export const STEPS = [
   {
-    title: "Conte como é a sua casa",
-    text: "Poucas perguntas, em cerca de 2 minutos: com quem você mora, o tipo de moradia e a data da mudança.",
+    title: "Pare de copiar listas genéricas que não cabem na sua casa",
+    text: "Em 2 minutos você informa o tipo de moradia, quantas pessoas vão morar e os cômodos que existem de verdade — e o plano já nasce sob medida.",
     bullets: [
-      "Apartamento, casa ou kitnet",
-      "Você escolhe quais cômodos entram no plano",
-      "Sem data da mudança? Tudo bem, dá para começar assim",
+      "Adapta quantidades para apartamento, casa ou kitnet",
+      "Inclui só os cômodos que você realmente vai equipar",
+      "Funciona mesmo se você ainda não tiver data da mudança",
     ],
     image: "/images/como-funciona/passo-1-conte.webp",
     alt: "Tela do Casa Mia perguntando quais espaços da casa você quer equipar, com Cozinha, Banheiro, Sala de estar, Quarto principal e Área de serviço marcados e o número de itens de cada um.",
   },
   {
-    title: "Receba um plano feito para o seu lar",
-    text: "O Casa Mia monta a lista por ambiente, pelo clima e por quem mora na casa, com o essencial do Primeiro Dia no começo e sem o que vocês não precisam comprar.",
+    title: "Saiba exatamente o que comprar primeiro e quanto falta investir",
+    text: "O essencial da primeira noite vai para o topo da fila, cada cômodo mostra seu progresso real e você enxerga o orçamento antes de passar o cartão.",
     bullets: [
-      "A semana certa de cada item, a partir da data da mudança",
-      "Quanto já foi investido, quanto falta e a faixa de gasto esperada",
-      "Ordene pelo que falta ou pelos mais avançados",
+      "Prioriza o que a casa precisa para funcionar já na primeira noite",
+      "Mostra quanto já foi gasto, quanto falta e a faixa esperada por ambiente",
+      "Organiza as compras por semana até o dia da mudança",
     ],
     image: "/images/como-funciona/passo-2-plano.webp",
-    alt: "Visão geral do Casa Mia mostrando 42% conquistado, o resumo de valores investidos e a lista de ambientes (Quarto, Banheiro, Cozinha e Eletrodomésticos) com a barra de progresso e o valor a investir em cada um.",
+    alt: "Visão geral do Casa Mia mostrando o percentual conquistado, o resumo de valores investidos e a lista de ambientes com barra de progresso e valor a investir em cada um.",
   },
   {
-    title: "Conquiste e risque, item por item",
-    text: "Marque cada peça como comprada, recebida de presente ou que você já tem. Preço, link e observações ficam no próprio item, sempre à mão.",
+    title: "Chega de links perdidos no WhatsApp e preços no bloco de notas",
+    text: "Cole o link da loja e o Casa Mia puxa nome, foto e preço sozinho. Quando comprar, ganhar de presente ou já tiver em casa, você risca em um toque.",
     bullets: [
-      "Comprados, recebidos ou já em casa: cada conquista conta",
-      "Cole o link do Mercado Livre, da Amazon ou do Magalu: nome, foto e preço vêm sozinhos",
-      "Descontos e cashback entram na conta do que vocês economizaram",
-      "Importe ou exporte tudo em planilha",
+      "Captura automática de nome, foto e preço de Mercado Livre, Amazon e Magalu",
+      "Separa o que foi comprado, recebido de presente ou que você já tinha",
+      "Soma descontos e cashback para mostrar sua economia real",
+      "Exporta e importa em planilha sempre que você quiser",
     ],
     image: "/images/como-funciona/passo-3-conquiste.webp",
-    alt: "Lista do ambiente Cozinha no Casa Mia, com 49% conquistado, itens riscados como Jogo de panelas e Frigideira antiaderente e itens a comprar com preço.",
+    alt: "Lista do ambiente Cozinha no Casa Mia, com progresso conquistado, itens riscados e itens a comprar com preço e link.",
   },
   {
-    title: "Organizem juntos, no mesmo ritmo",
-    text: "Convide quem vai montar a casa com você. Vocês editam a mesma lista e acompanham as conquistas e o orçamento juntos.",
+    title: "Acabe com as compras em dobro quando duas pessoas montam a casa",
+    text: "Convide quem vai morar com você para a mesma lista: o que um risca no celular atualiza para o outro, sem precisar ficar conferindo no WhatsApp.",
     bullets: [
-      "Convite por e-mail, com aceite pelo link",
-      "O que um risca, o outro vê ao abrir o app",
-      "Resumo do que já foi investido e do que falta",
+      "Convite direto por e-mail, sem pagar assinatura extra para a segunda pessoa",
+      "Conquistas, preços e progresso sincronizados nos dois celulares",
+      "Orçamento unificado para vocês decidirem cada compra juntos",
     ],
     image: "/images/como-funciona/passo-4-juntos.webp",
     alt: "Menu do Casa Mia com o cartão Organizem juntos, mostrando as iniciais de duas pessoas e o botão Convidar pessoas, acima da lista de ambientes.",
@@ -123,8 +123,8 @@ export function HowItWorks({ extras = {} }: {
       <div className="cm-wrap">
         <div className="cm-heading">
           <span className="cm-eyebrow">Como funciona</span>
-          <h2>Um passo de cada vez, sem pressa e sem exageros.</h2>
-          <p>Você cuida dos sonhos. A gente ajuda a organizar o caminho.</p>
+          <h2>Do zero à casa pronta, sem esquecer o básico nem comprar em dobro.</h2>
+          <p>Em 4 passos, sua mudança sai da cabeça e vira um plano real de compras, orçamento e prioridades.</p>
         </div>
         <ol className="cm-timeline" ref={timeline}>
           {STEPS.map((step, index) => (
@@ -146,8 +146,8 @@ export function HowItWorks({ extras = {} }: {
                 <img
                   src={step.image}
                   alt={step.alt}
-                  width={780}
-                  height={1688}
+                  width={750}
+                  height={1624}
                   loading="lazy"
                   decoding="async"
                 />

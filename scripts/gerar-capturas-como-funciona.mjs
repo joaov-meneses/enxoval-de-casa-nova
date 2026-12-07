@@ -1,4 +1,4 @@
-// Gera as capturas mobile (390x844 @2x) da seção "Como funciona" da home, direto do app em desenvolvimento.
+// Gera as capturas mobile M (375x812 @2x) da seção "Como funciona" da home, direto do app em desenvolvimento.
 // Cria contas mock descartáveis (Ana e Léo, e-mails @example.com) no banco LOCAL, as popula com dados
 // de exemplo e apaga tudo no fim. Nenhuma senha é gravada: ela nasce aleatória a cada execução.
 // Requer: `npm run dev:full` rodando em http://localhost:3000, Docker com o contêiner casamia_db e .env carregado.
@@ -17,7 +17,7 @@ mkdirSync(brutas, { recursive: true });
 const psql = (sql) =>
   execFileSync(
     "docker",
-    ["exec", "casamia_db", "psql", "-U", process.env.POSTGRES_USER, "-d", process.env.POSTGRES_DB, "-tAc", sql],
+    ["exec", "casamia_db", "psql", "-U", process.env.POSTGRES_USER || "casamia", "-d", process.env.POSTGRES_DB || "casamia", "-tAc", sql],
     { encoding: "utf8" },
   ).trim();
 
@@ -68,11 +68,16 @@ const senhaAleatoria = () => {
 const senha = senhaAleatoria();
 const browser = await chromium.launch({ channel: "msedge" });
 const ctx = await browser.newContext({
-  viewport: { width: 390, height: 844 },
+  viewport: { width: 375, height: 812 },
   deviceScaleFactor: 2,
   isMobile: true,
   hasTouch: true,
   locale: "pt-BR",
+});
+await ctx.addInitScript(() => {
+  try {
+    localStorage.setItem("casamia_consent_v1", JSON.stringify({ analytics: false, decidedAt: new Date().toISOString() }));
+  } catch {}
 });
 const page = await ctx.newPage();
 
@@ -80,7 +85,7 @@ try {
   // Conta da Ana, já no plano pago para o app mostrar todos os ambientes.
   const reg = await ctx.request.post(`${BASE}/api/auth/register`, { data: { email: EMAIL_ANA, password: senha } });
   if (reg.status() !== 201) throw new Error(`Cadastro falhou: ${reg.status()}`);
-  psql(`UPDATE users SET plan = 'pass' WHERE email = '${EMAIL_ANA}'`);
+  psql(`UPDATE users SET plan = 'pass', pass_expires_at = now() + interval '12 months' WHERE email = '${EMAIL_ANA}'`);
 
   const cta = (nome) => page.getByRole("button", { name: new RegExp(`^${nome}`) });
   const seguir = async () => {
@@ -106,11 +111,10 @@ try {
   await seguir();
   await page.getByRole("option", { name: "São Paulo" }).click();
   await seguir();
-  await seguir();
   await page.getByLabel(/Apartamento/).check();
   await seguir();
   await seguir(); // quantas pessoas (2 já vem marcado) -> quais espaços
-  await page.getByText("Quais espaços você quer equipar?").waitFor();
+  await page.getByText("Os ambientes de vocês").waitFor();
   await page.waitForTimeout(800);
   await salvar("passo-1-conte");
   await seguir();
@@ -122,8 +126,16 @@ try {
   await seguir();
   await cta("Pular").click();
   await page.waitForTimeout(600);
-  await page.getByLabel(/Dividir com quem mora comigo/).check();
+  await page.getByLabel(/Dividir o planejamento com meu par/).check();
   await seguir();
+  const holdBtn = page.locator(".ob-pact-hold");
+  if (await holdBtn.isVisible()) {
+    await holdBtn.focus();
+    await page.keyboard.down("Space");
+    await page.waitForTimeout(2200);
+    await page.keyboard.up("Space");
+    await page.waitForTimeout(400);
+  }
   await cta("Montar meu plano").click();
   // O plano leva alguns segundos para montar; depois seguem as telas de resultado até "Salvar meu plano".
   for (let i = 0; i < 40 && !(await cta("Salvar meu plano").isVisible()); i++) {
@@ -135,8 +147,20 @@ try {
   await page.waitForURL(/\/app/, { timeout: 30000 });
   await page.waitForTimeout(1500);
 
-  // Dados de exemplo: progresso, preços e a segunda pessoa (Léo) no enxoval.
-  const enxovalId = psql(`SELECT e.id FROM enxovais e JOIN users u ON u.id = e.owner_id WHERE u.email = '${EMAIL_ANA}'`);
+  // Dados de exemplo: materializa o rascunho do onboarding em enxoval (sem passar pelo checkout da Stripe).
+  let enxovalId = psql(`SELECT e.id FROM enxovais e JOIN users u ON u.id = e.owner_id WHERE u.email = '${EMAIL_ANA}' LIMIT 1`);
+  if (!enxovalId) {
+    const draftJson = psql(`SELECT onboarding_draft::text FROM users WHERE email = '${EMAIL_ANA}'`);
+    if (draftJson) {
+      const draft = JSON.parse(draftJson);
+      const created = await ctx.request.post(`${BASE}/api/enxovais`, {
+        data: { name: draft.name, plan: draft.plan, profile: draft.profile, userName: "Ana" },
+      });
+      if (!created.ok()) throw new Error(`POST /api/enxovais falhou: ${created.status()} ${await created.text()}`);
+    }
+    enxovalId = psql(`SELECT e.id FROM enxovais e JOIN users u ON u.id = e.owner_id WHERE u.email = '${EMAIL_ANA}' LIMIT 1`);
+  }
+  if (!enxovalId) throw new Error(`Enxoval da Ana não encontrado após onboarding (url=${page.url()})`);
   popular(enxovalId);
   const leo = await request.newContext();
   const regLeo = await leo.post(`${BASE}/api/auth/register`, { data: { email: EMAIL_LEO, password: senhaAleatoria() } });
