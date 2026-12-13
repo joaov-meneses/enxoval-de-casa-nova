@@ -2,7 +2,7 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { Building2, ChevronRight } from "@/src/components/icons";
 import { Button } from "@/src/components/ui/button";
-import { cityById } from "../../onboarding/regions";
+import { cityById, TRAIT_COPY } from "../../onboarding/regions";
 import { stateInfo } from "../../onboarding/plan";
 import { longMonth } from "../../planning/handover";
 import { SPENDING_TIER_INFO, type Band, type SpendingTier } from "../../planning/spending";
@@ -19,11 +19,12 @@ const range = (band: Band) =>
   band.maxCents === 0 ? "—" : `${wholeReais.format(band.minCents / 100)} a ${wholeReais.format(band.maxCents / 100)}`;
 
 /** Linha com valor: abre a folha quando dá para alterar; senão, só mostra. */
-function Row({ label, value, onClick }: { label: string; value: string; onClick?: () => void }) {
+function Row({ label, value, detail, onClick }: { label: string; value: string; detail?: string; onClick?: () => void }) {
   const content: ReactNode = (
     <span className="plan-link-text">
       <span>{label}</span>
       <strong>{value}</strong>
+      {detail && <span>{detail}</span>}
     </span>
   );
   return onClick ? (
@@ -65,6 +66,10 @@ export function MyMove({ enxoval, canEdit, totals, handover, saving, focusTitle,
   const place = enxoval.state
     ? chosenCity ? `${chosenCity.name}, ${enxoval.state}` : stateInfo(enxoval.state).name
     : "Escolha o estado";
+  const cityTraits = chosenCity && chosenCity.traits.length > 0
+    ? `${chosenCity.name}: ${chosenCity.traits.map((trait) => TRAIT_COPY[trait]).join("; ")}.`
+    : undefined;
+  const tierDetail = `${SPENDING_TIER_INFO[enxoval.spendingTier].detail} Faixa do enxoval: ${range(totals[enxoval.spendingTier])}.`;
   const keys = !state
     ? "Carregando…"
     : state.keysExpectedOn
@@ -110,8 +115,8 @@ export function MyMove({ enxoval, canEdit, totals, handover, saving, focusTitle,
           />
           {!enxoval.moveDate && <small>Sem a data, mostramos as semanas, mas não os dias de cada uma.</small>}
         </div>
-        <Row label="Cidade" value={place} onClick={canEdit ? () => open("place") : undefined} />
-        <Row label="Perfil de gasto" value={SPENDING_TIER_INFO[enxoval.spendingTier].label} onClick={canEdit ? () => open("tier") : undefined} />
+        <Row label="Cidade" value={place} detail={cityTraits} onClick={canEdit ? () => open("place") : undefined} />
+        <Row label="Perfil de gasto" value={SPENDING_TIER_INFO[enxoval.spendingTier].label} detail={tierDetail} onClick={canEdit ? () => open("tier") : undefined} />
       </div>
 
       <section className="plan-card">

@@ -113,12 +113,6 @@
   border-color: var(--cm-primary);
   box-shadow: 0 0 0 1px var(--cm-primary);
 }
-.pp-period-text {
-  display: grid;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-}
 .pp-period-name {
   display: flex;
   align-items: center;
@@ -427,10 +421,6 @@
     grid-column: 1 / -1;
   }
   /* Linha 1: nome, datas e faixa, com a seta ao lado. Linha 2: selos (some se não houver). */
-  .pp-period-text {
-    flex: 1 1 0;
-    order: 1;
-  }
   .pp-badges {
     order: 3;
     flex: 1 1 100%;
@@ -801,11 +791,6 @@
 }
 
 /* Ambientes mantêm cada etapa fácil de percorrer e abrir separadamente. */
-.pp-room-groups {
-  display: grid;
-  gap: 10px;
-  margin-top: 14px;
-}
 .pp-room-group {
   min-width: 0;
   border: 1px solid color-mix(in oklab, var(--cm-sand) 46%, #fff);
@@ -815,7 +800,6 @@
   padding: 0 var(--pp-room-pad);
 }
 .pp-room-name { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
-.pp-room-count { font-size: 12px; color: color-mix(in oklab, var(--cm-bg) 27%, var(--cm-text)); }
 .pp-room-group .pp-rows { margin-top: 0; }
 .pp-room-group .pp-row:first-child { border-top-color: color-mix(in oklab, var(--cm-success) 8%, var(--cm-bg)); }
 .pp-price-estimate { display: grid; gap: 3px; }
@@ -875,10 +859,8 @@
   .pp-figures dl > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 8px; }
   .pp-figures dt { font-size: 12px; }
   .pp-figures dd { margin: 0; font-size: 12px; overflow-wrap: normal; }
-  .pp-room-groups { gap: 8px; }
   .pp-room-group { --pp-room-pad: 8px; }
   .pp-room-name { font-size: 13px; }
-  .pp-room-count { font-size: 12px; }
   .pp-row { padding: 10px 0; margin: 0; }
   .pp-row-main { gap: 0; }
   .pp-row-meta:empty { display: none; }

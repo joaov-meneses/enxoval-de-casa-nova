@@ -1,7 +1,7 @@
 # Planejamento na jornada do próximo passo
 
 **Data:** 13/12/2026
-**Estado:** implementado na branch `agente/planejamento-jornada-proximo-passo` (commits locais, sem push). O que passou e o que falta está no fim.
+**Estado:** integrado na `develop`. O que passou e o que fica pendente está no fim.
 
 ## O que mudou
 
@@ -36,8 +36,8 @@ Cada subtela tem título, **Voltar**, foco no título e rolagem no topo. O botã
 | Antes, na tela única | Agora |
 | --- | --- |
 | Data da mudança (campo nativo) e "Ainda não sei" | Minha mudança, com o `DatePicker` do projeto; "Limpar" no calendário apaga a data |
-| Estado e cidade, com as características da cidade | Minha mudança > folha "Cidade" (e no fluxo guiado) |
-| Perfil de gasto e faixa do enxoval | Minha mudança > folha "Perfil de gasto" (botão "Salvar perfil") |
+| Estado e cidade, com as características da cidade | Minha mudança (características visíveis na linha e edição na folha "Cidade") e fluxo guiado |
+| Perfil de gasto e faixa do enxoval | Minha mudança (detalhe e faixa visíveis na linha e edição na folha "Perfil de gasto") |
 | Resumo (faixa de referência, você planejou, já investimos) | Dinheiro |
 | Conflitos de orçamento | Aviso em Dinheiro; detalhe em Etapas de compra |
 | Orçamento mensal, gráfico e parcelas | Dinheiro. O gráfico pagina 4 meses no celular (6 em telas largas); "Ver em tabela" abre uma folha |
@@ -106,13 +106,17 @@ Na mão, em 320, 375 e 425 px: informar a previsão, marcar o próximo passo e d
 
 ## Estado da validação
 
-Passou localmente em 13/12/2026:
+Passou localmente em 13/12/2026 (após os ajustes finais de revisão e limpeza):
 
-- `lint`, `build`, `test:app-routes`, `test:purchase-plan`, `test:room-suggestions`, `test:handover`, `test:analytics`;
+- `lint`, `build`, `test:app-routes` (6/6), `test:purchase-plan` (35/35), `test:room-suggestions` (4/4), `test:handover` (12/12), `test:analytics` (37/37);
+- Playwright com o app servido pelo Vite e a API simulada: 96/96 passando (`planning-journey`, `planning-interactions`, `purchase-scheduling`, `app-routes` com simulação Postman, `enxoval-value`, `shadcn-ui`, `housewarming`, `app-critique`);
+- `test:handover-ui` (320 a 768 px, contra o Vite).
+
+Passou no commit base da branch (`5e8f581`, antes dos ajustes finais em `HandoverPlan.tsx`, `MyMove.tsx` e CSS):
+
 - `test:planning-db` e `test:handover-db`, num Postgres descartável em contêiner;
-- Playwright com o app servido pelo Vite e a API simulada: `planning-journey`, `planning-interactions`, `purchase-scheduling`, `app-routes`, `enxoval-value`, `shadcn-ui`, `housewarming`, `app-critique` e `workspace-interactions` (menos os três abaixo);
-- `test:handover-ui` (320 a 768 px) e `test:fit-ui`;
-- conferência visual em capturas de 320 px.
+- `test:fit-ui`;
+- `workspace-interactions` (menos os três abaixo) e conferência visual em capturas de 320 px.
 
 Falha que já existe em `develop` (reproduzida lá, sem relação com o Planejamento):
 

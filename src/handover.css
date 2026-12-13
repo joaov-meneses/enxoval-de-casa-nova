@@ -218,17 +218,10 @@
 .hv-step-meta {
   margin: 0;
   font-size: 14px;
-  line-height: 1.55;
-  color: color-mix(in oklab, var(--cm-bg) 22%, var(--cm-text));
-  overflow-wrap: anywhere;
-}
-.hv-step-meta {
-  font-size: 14px;
   font-weight: 600;
+  line-height: 1.55;
   color: var(--cm-success);
-}
-.hv-step-meta.is-muted {
-  color: color-mix(in oklab, var(--cm-bg) 26%, var(--cm-text));
+  overflow-wrap: anywhere;
 }
 /* O resto da linha abre o detalhe da etapa. */
 .hv-step-open {

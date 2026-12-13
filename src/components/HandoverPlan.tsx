@@ -124,25 +124,29 @@ export function HandoverAll({ handover, moveDate, focusTitle, onNavigate, onBack
         </div>
       )}
 
-      <div className="plan-actions is-stacked">
-        <Button variant="brand" size="brand" type="button" className="button button-outline" onClick={() => setDialog("add")}>
-          <Plus size={16} aria-hidden="true" /> Adicionar etapa
-        </Button>
-        {state.canEditDate && (
-          <Button variant="brand" size="brand" type="button" className="plan-text-button" onClick={() => setDialog("date")}>
-            <CalendarDays size={16} aria-hidden="true" />
-            {state.keysExpectedOn ? "Mudar a previsão das chaves" : "Informar a previsão das chaves"}
-          </Button>
-        )}
-        {timeline.hidden.length > 0 && (
-          <Button variant="brand" size="brand" type="button" className="plan-text-button" onClick={() => setDialog("hidden")}>
-            <EyeOff size={16} aria-hidden="true" /> Ver etapas escondidas ({timeline.hidden.length})
-          </Button>
-        )}
-      </div>
+      {(anchored || state.canEditDate || timeline.hidden.length > 0) && (
+        <div className="plan-actions is-stacked">
+          {anchored && (
+            <Button variant="brand" size="brand" type="button" className="button button-outline" onClick={() => setDialog("add")}>
+              <Plus size={16} aria-hidden="true" /> Adicionar etapa
+            </Button>
+          )}
+          {state.canEditDate && (
+            <Button variant="brand" size="brand" type="button" className="plan-text-button" onClick={() => setDialog("date")}>
+              <CalendarDays size={16} aria-hidden="true" />
+              {state.keysExpectedOn ? "Mudar a previsão das chaves" : "Informar a previsão das chaves"}
+            </Button>
+          )}
+          {timeline.hidden.length > 0 && (
+            <Button variant="brand" size="brand" type="button" className="plan-text-button" onClick={() => setDialog("hidden")}>
+              <EyeOff size={16} aria-hidden="true" /> Ver etapas escondidas ({timeline.hidden.length})
+            </Button>
+          )}
+        </div>
+      )}
 
       <KeysDateDialog isOpen={dialog === "date"} state={state} moveDate={moveDate} onClose={() => setDialog(null)} onSave={handover.saveKeys} />
-      <AddStepDialog isOpen={dialog === "add"} timeline={timeline} onClose={() => setDialog(null)} onSave={handover.addStep} />
+      {anchored && <AddStepDialog isOpen={dialog === "add"} timeline={timeline} onClose={() => setDialog(null)} onSave={handover.addStep} />}
       <PlanSheet title="Etapas escondidas" open={dialog === "hidden"} onClose={() => setDialog(null)}>
         {timeline.hidden.length === 0 ? (
           <p>Nenhuma etapa escondida.</p>

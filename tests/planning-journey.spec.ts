@@ -7,6 +7,7 @@ const KEYS = "2027-03-15";
 
 interface Options {
   state?: string | null;
+  city?: string | null;
   keys?: string | null;
   role?: "owner" | "editor";
   moveDate?: string | null;
@@ -18,7 +19,7 @@ async function open(page: Page, options: Options = {}, path = "/app/home/plano")
   await page.clock.setFixedTime(new Date("2026-12-13T12:00:00-03:00"));
   let home: Record<string, unknown> = {
     id: "home", name: "Nossa casa nova", ownerId: "owner", ownerName: "Ana", role, discountCents: 0,
-    moveDate: options.moveDate ?? null, state: options.state === undefined ? "BA" : options.state, city: null,
+    moveDate: options.moveDate ?? null, state: options.state === undefined ? "BA" : options.state, city: options.city ?? null,
     spendingTier: "equilibrado", monthlyBudgetCents: 50000,
   };
   const categories = [
@@ -242,6 +243,9 @@ for (const width of [320, 375, 425]) {
       await expect(page.getByRole("heading", { name: "Falta a previsão das chaves" })).toBeVisible();
       await expect(title(page)).toHaveText("Seu plano");
       await assertFits(page, "lembrete");
+      await page.getByRole("button", { name: "Ver tudo até a chave" }).click();
+      await expect(title(page)).toHaveText("Tudo até a chave");
+      await expect(page.getByRole("button", { name: "Adicionar etapa" })).toHaveCount(0);
     });
 
     test("próximo passo: marcar, desfazer e abrir o detalhe", async ({ page }) => {
@@ -386,8 +390,10 @@ for (const width of [320, 375, 425]) {
 test("quem não é dono não altera data, lugar, perfil nem teto, com movimento reduzido", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const { errors } = await open(page, { role: "editor" }, "/app/home/plano/mudanca");
+  const { errors } = await open(page, { role: "editor", city: "salvador" }, "/app/home/plano/mudanca");
   await expect(page.getByText("Só quem criou o enxoval altera a data, o lugar e o perfil de gasto.")).toBeVisible();
+  await expect(page.getByText(/Salvador:/)).toBeVisible();
+  await expect(page.getByText(/Faixa do enxoval:/)).toBeVisible();
   await expect(page.locator(".date-picker-trigger")).toBeDisabled();
   await expect(page.getByRole("button", { name: /^(Previsão das chaves|Cidade|Perfil de gasto)/ })).toHaveCount(0);
   await assertFits(page, "somente leitura");
