@@ -15,7 +15,7 @@ import {
   shiftMonth,
   stepMonth,
 } from '../shared/handover.ts';
-import { buildHandoverTimeline, resolveSteps, stepMonthOptions } from '../src/planning/handover.ts';
+import { buildHandoverTimeline, handoverHeadline, nextOpenStep, resolveSteps, stepMonthOptions } from '../src/planning/handover.ts';
 import { recordApiSuccess } from '../src/analytics/apiEvents.ts';
 
 const NOW = new Date(2026, 11, 13, 12); // 13/12/2026, horário local
@@ -202,4 +202,35 @@ test('eventos: previsão salva e etapa feita mandam só a chave do catálogo, nu
     ['handover_step_done', { step: 'vistoria' }],
     ['handover_step_done', { step: 'custom' }],
   ]);
+});
+
+test('próximo passo: atrasadas primeiro, depois o mês atual e os seguintes; feitas e escondidas ficam fora', () => {
+  const options = { tier: 'equilibrado', now: NOW };
+  const steps = [
+    record(null, { title: 'Futura', monthOverride: '2027-02' }),
+    record(null, { title: 'Deste mês', monthOverride: '2026-12' }),
+    record(null, { title: 'Atrasada', monthOverride: '2026-10' }),
+    record(null, { title: 'Escondida', monthOverride: '2026-09', hidden: true }),
+  ];
+  const next = (list) => nextOpenStep(buildHandoverTimeline({ keysExpectedOn: '2027-03-15', moveDate: null, steps: list }, [], options))?.title ?? null;
+  assert.equal(next(steps), 'Atrasada');
+  const done = (title) => steps.map((step) => (step.title === title ? { ...step, doneAt: '2026-12-13T12:00:00Z' } : step));
+  assert.equal(next(done('Atrasada')), 'Deste mês');
+  assert.equal(next(steps.map((step) => ({ ...step, doneAt: '2026-12-13T12:00:00Z' }))), null);
+});
+
+test('título e previsão do início do Planejamento', () => {
+  const headline = (keysExpectedOn, moveDate, offPlan = false) => handoverHeadline(
+    buildHandoverTimeline({ keysExpectedOn, moveDate, steps: [] }, [], { tier: 'equilibrado', now: NOW }), offPlan);
+  assert.deepEqual(headline('2027-03-15', null, true), {
+    title: 'Faltam 3 meses para a chave', forecast: 'Previsão: março de 2027, compra na planta', monthLine: 'Nada marcado para este mês.',
+  });
+  assert.equal(headline('2027-01-15', null).title, 'Falta 1 mês para a chave');
+  assert.equal(headline('2026-12-15', null).title, 'As chaves chegam este mês');
+  assert.equal(headline('2026-10-15', null).title, 'Chaves na mão');
+  assert.equal(headline('2026-10-15', null).forecast, 'Chaves desde outubro de 2026');
+  assert.equal(headline('2026-10-15', '2027-01-10').title, 'Chaves na mão, agora é a mudança');
+  assert.equal(headline(null, '2027-04-10').title, 'Até a mudança');
+  assert.match(headline(null, '2027-04-10').forecast, /abr\/2027/);
+  assert.deepEqual(headline(null, null), { title: 'Seu plano', forecast: '', monthLine: '' });
 });

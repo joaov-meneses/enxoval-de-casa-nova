@@ -26,7 +26,7 @@
   border: 1px solid color-mix(in oklab, var(--cm-sand) 60%, #fff);
 }
 .flow-stats dt {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   color: color-mix(in oklab, var(--cm-bg) 24%, var(--cm-text));
 }
@@ -47,11 +47,17 @@
   align-items: center;
   gap: 10px;
 }
-.flow-budget-row input {
+.flow-budget .flow-budget-row input {
+  height: 48px;
   max-width: 220px;
+  font-size: 16px;
+}
+.flow-budget .flow-budget-row button {
+  min-height: 44px;
+  font-size: 15px;
 }
 .flow-budget small {
-  font-size: 12px;
+  font-size: 14px;
   color: color-mix(in oklab, var(--cm-bg) 24%, var(--cm-text));
 }
 .flow-legend {
@@ -61,7 +67,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   color: color-mix(in oklab, var(--cm-bg) 15%, var(--cm-text));
 }
@@ -84,7 +90,6 @@
 }
 .flow-chart {
   position: relative;
-  overflow-x: auto;
   padding-top: 18px;
 }
 .flow-budget-line {
@@ -99,8 +104,6 @@
 .flow-months {
   display: flex;
   align-items: flex-end;
-  gap: 4px;
-  min-width: min-content;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -110,18 +113,20 @@
   position: relative;
   display: grid;
   justify-items: center;
-  flex: 1 0 40px;
-  max-width: 64px;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 96px;
 }
 .flow-bar-hit {
   position: relative;
   display: flex;
   justify-content: center;
   width: 100%;
-  padding: 0 2px;
+  min-height: 44px;
+  padding: 0;
   background: none;
   border: 0;
-  cursor: default;
+  cursor: pointer;
 }
 .flow-bar-hit:focus-visible {
   border-radius: 6px;
@@ -133,15 +138,15 @@
   align-items: stretch;
   gap: 2px;
   width: 24px;
-  height: calc(var(--flow-plot) + 16px);
+  height: calc(var(--flow-plot) + 20px);
 }
 .flow-bar-value {
-  font-size: 10px;
+  font-size: 14px;
   font-weight: 700;
-  line-height: 14px;
+  line-height: 18px;
   white-space: nowrap;
   text-align: center;
-  margin: 0 -14px;
+  margin: 0 -22px;
   color: color-mix(in oklab, var(--cm-bg) 15%, var(--cm-text));
   font-variant-numeric: tabular-nums;
 }
@@ -167,14 +172,14 @@
   align-items: center;
   gap: 2px;
   height: var(--flow-base);
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 600;
   color: color-mix(in oklab, var(--cm-bg) 24%, var(--cm-text));
   white-space: nowrap;
 }
 .flow-tooltip {
   position: absolute;
-  /* Dentro da área do gráfico (e não acima dela), para não ser cortado pelo contêiner rolável. */
+  /* Dentro da área do gráfico (e não acima dela). */
   top: 0;
   left: 50%;
   z-index: 3;
@@ -188,7 +193,7 @@
   border-radius: 10px;
   background: var(--cm-text);
   color: #fff;
-  font-size: 12px;
+  font-size: 14px;
   text-align: left;
   transform: translateX(-50%);
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
@@ -214,17 +219,29 @@
   font-weight: 700;
   color: #ffd29a;
 }
-.flow-table summary {
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 650;
+.flow-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--cm-text);
+}
+.flow-page {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid color-mix(in oklab, var(--cm-sand) 80%, var(--cm-text));
+  border-radius: 10px;
+  background: #fff;
   color: var(--cm-primary-dark);
 }
-.flow-table table {
+.flow-table {
   width: 100%;
-  margin-top: 8px;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
 .flow-table th,
@@ -235,4 +252,38 @@
 }
 .flow-table th:first-child {
   text-align: left;
+}
+/* No celular, cada mês vira um bloco: quatro colunas de dinheiro não cabem em 320 px. */
+@media (max-width: 599px) {
+  .flow-table thead {
+    display: none;
+  }
+  .flow-table,
+  .flow-table tbody,
+  .flow-table tr,
+  .flow-table th,
+  .flow-table td {
+    display: block;
+  }
+  .flow-table tr {
+    padding: 8px 0;
+    border-bottom: 1px solid color-mix(in oklab, var(--cm-sand) 60%, #fff);
+  }
+  .flow-table th,
+  .flow-table td {
+    padding: 2px 0;
+    border: 0;
+  }
+  .flow-table th {
+    text-align: left;
+    font-size: 16px;
+  }
+  .flow-table td {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .flow-table td::before {
+    content: attr(data-label);
+  }
 }

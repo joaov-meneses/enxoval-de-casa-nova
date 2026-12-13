@@ -3,6 +3,10 @@
 **Data:** 13/12/2026
 **Estado:** implementado na branch `claude/dif-chave` (commits locais, sem push). Testes de lógica e de banco passaram aqui; o teste de tela não rodou (sem navegador neste ambiente).
 
+## Atualização de 13/12/2026: jornada do próximo passo
+
+A interface descrita abaixo foi reorganizada. A seção no topo deu lugar ao início com **Seu próximo passo**; a linha do tempo virou a tela **Tudo até a chave** (`/plano/ate-a-chave`); cada etapa abre o próprio detalhe; e o **Desfazer** passou para o aviso flutuante que o app já tinha. Dados, rotas da API e eventos não mudaram. Ver `docs/planejamento-jornada-proximo-passo-2026-12-13.md`.
+
 ## O que mudou
 
 Quem comprou na planta passa meses esperando a chave. O Planejamento (`/app/plano`) ganhou, no topo, a seção **Até a chave**:

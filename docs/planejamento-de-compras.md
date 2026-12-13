@@ -2,9 +2,9 @@
 
 Responde a três perguntas: **quando** comprar cada item, **quanto** costuma custar em cada fase da mudança e **se o que a pessoa já registrou está dentro do esperado**. Também faz o catálogo respeitar a cidade.
 
-No topo da tela fica a seção **Até a chave** (previsão das chaves e plano mês a mês com as etapas da entrega, as compras e o orçamento de cada mês): ver `docs/da-assinatura-a-chave-2026-12-13.md`.
+A tela abre no **próximo passo** e o resto fica em subtelas (Minha mudança, Dinheiro, Etapas de compra, Ambientes e medidas, Tudo até a chave): ver `docs/planejamento-jornada-proximo-passo-2026-12-13.md`. O plano mês a mês até a chave está em `docs/da-assinatura-a-chave-2026-12-13.md`.
 
-Código: `src/planning/` (lógica pura, sem React nem banco), `src/components/PurchasePlan.tsx` (tela), `src/onboarding/regions.ts` e `catalog.ts` (cidades e catálogo regional). Testes: `npm run test:purchase-plan` (lógica) e `npm run test:planning-db` (API e migração, PostgreSQL).
+Código: `src/planning/` (lógica pura, sem React nem banco), `src/components/PurchasePlan.tsx` e `src/components/plan/` (telas), `src/onboarding/regions.ts` e `catalog.ts` (cidades e catálogo regional). Testes: `npm run test:purchase-plan` (lógica) e `npm run test:planning-db` (API e migração, PostgreSQL).
 
 ## Semana de compra
 
@@ -30,7 +30,7 @@ As semanas sugeridas continuam calculadas, sem gravar datas automáticas. Os aju
 
 ### Onde ajustar
 
-- **Planejamento:** orçamento mensal, alertas e “Por que esta semana? Ajustar” em cada item. O diálogo mostra uma prévia da data antes de salvar.
+- **Planejamento:** orçamento mensal em Dinheiro; alertas e “Por que esta semana? Ajustar” em Dinheiro > Etapas até a casa pronta > período. O diálogo mostra uma prévia da data antes de salvar.
 - **Lista:** o chip “Comprar até dd/mm” tem destaque próprio (terracota escuro em negrito); “Semana sugerida já passou” mantém o tom neutro com texto terracota escuro. O botão “Comprar até…” abre os detalhes do item com semana, prazos, dependência e solução temporária.
 - **Nino:** ordem e data do calendário, com o motivo da sugestão.
 - **Meu Lar:** próximas compras, referências favoráveis de preço e acesso ao Planejamento.
@@ -76,7 +76,7 @@ O **estado** decide o clima geral (`quente`, `ameno`, `frio`). A **cidade** (opc
 No catálogo (`catalog.ts`), um item pode ter `where` (`ufs`, `cities` ou `trait`) e `note` (o porquê, que vai na descrição do item). Exemplos: sachê antimofo e desumidificador em cidade úmida (Salvador, Recife, Rio), umidificador na estação seca (São Paulo, Belo Horizonte, Brasília), spray anticorrosão no litoral, panela de barro na Bahia e no Espírito Santo, panela de pedra-sabão em Minas, kit tereré em MS e MT. A flag `U` marca o que é melhor já na primeira semana.
 
 - **Funil**: um seletor de cidade aparece abaixo da roleta de estado; a cidade nunca contradiz o estado.
-- **Enxovais existentes**: a tela Planejamento tem "sugestões para quem mora em ..." com os itens regionais que ainda não estão na lista, com botão para adicionar.
+- **Enxovais existentes**: em Dinheiro > Etapas até a casa pronta há "sugestões para quem mora em ..." com os itens regionais que ainda não estão na lista, com botão para adicionar.
 
 Não há ajuste de preço por cidade: não temos dados para isso e não vamos inventar.
 

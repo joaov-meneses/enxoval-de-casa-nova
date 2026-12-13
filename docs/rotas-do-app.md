@@ -7,7 +7,16 @@ A URL identifica o enxoval e a tela. Links continuam exigindo login e participa�
 | `/app/:enxovalId` | Meu enxoval, todos os ambientes |
 | `/app/:enxovalId/itens/:ambienteId` | Itens de um ambiente |
 | `/app/:enxovalId/meu-lar` | Resumo do lar |
-| `/app/:enxovalId/plano` | Planejamento de compras |
+| `/app/:enxovalId/plano` | Planejamento: próximo passo |
+| `/app/:enxovalId/plano/previsao` | Fluxo guiado |
+| `/app/:enxovalId/plano/mudanca` | Minha mudança |
+| `/app/:enxovalId/plano/dinheiro` | Dinheiro |
+| `/app/:enxovalId/plano/dinheiro/mes/:mes` | Compras do mês (`AAAA-MM`) |
+| `/app/:enxovalId/plano/dinheiro/etapas` | Etapas de compra |
+| `/app/:enxovalId/plano/dinheiro/etapas/:periodo` | Período |
+| `/app/:enxovalId/plano/ambientes` | Ambientes e medidas |
+| `/app/:enxovalId/plano/ate-a-chave` | Tudo até a chave |
+| `/app/:enxovalId/plano/ate-a-chave/etapa/:etapa` | Detalhe da etapa |
 
 Os endereços antigos `/app`, `/app/itens/:ambienteId`, `/app/meu-lar` e `/app/plano` continuam funcionando e são normalizados com o enxoval carregado, sem adicionar uma entrada ao histórico. Apenas esses links sem enxoval usam a última seleção do `localStorage` como conveniência. Um ID explícito na URL tem prioridade, inclusive ao recarregar duas abas com enxovais diferentes.
 
@@ -17,6 +26,7 @@ O login e a confirmação de acesso preservam links diretos. O checkout envia o 
 
 ## Organização do código
 
+- `shared/planRoute.ts`: subtelas do Planejamento. Voltar usa o histórico quando a subtela foi aberta de dentro do planejamento; aberta por link direto, troca pela tela de cima. No analytics, o mês e o id da etapa viram `:mes` e `:etapa`.
 - `shared/appRoute.ts`: leitura, construção e modelos de rota sem IDs para analytics, além da validação do retorno do checkout. `src/appRoute.ts` reexporta essa interface para o cliente.
 - `src/App.tsx`: estrutura comum, navegação, autenticação e limites de carregamento das telas.
 - `src/hooks/useWorkspace.tsx`: bootstrap, estado compartilhado, sincronização com o histórico e ações do enxoval.

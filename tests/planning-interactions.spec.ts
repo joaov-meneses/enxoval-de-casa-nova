@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Locator } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 async function planning(page: Page, priceSource?: 'customers' | 'serpapi') {
   await page.addInitScript(() => localStorage.setItem('casamia:consent', JSON.stringify({ analytics: false, marketing: false, version: '2026-10', decidedAt: new Date().toISOString() })));
@@ -103,6 +103,9 @@ async function planning(page: Page, priceSource?: 'customers' | 'serpapi') {
     .getByRole("button", { name: /Planejamento/ })
     .click();
   await expect(page.locator(".pp")).toBeVisible();
+  await page.getByRole("button", { name: /^Dinheiro/ }).click();
+  await page.getByRole("button", { name: /^Etapas até a casa pronta/ }).click();
+  await expect(page.locator(".pp-period").first()).toBeVisible();
 }
 
 for (const source of ['customers', 'serpapi'] as const) {
@@ -110,11 +113,8 @@ for (const source of ['customers', 'serpapi'] as const) {
     await page.setViewportSize({ width: 375, height: 667 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await planning(page, source);
-    const period = page.locator('.pp-period').first();
-    await period.locator('.pp-period-toggle').click();
-    const room = period.locator('.pp-room-group').first();
-    const roomTrigger = room.locator(':scope > [data-slot=collapsible-trigger]');
-    if (await roomTrigger.getAttribute('aria-expanded') === 'false') await roomTrigger.click();
+    await page.locator('.pp-period').first().click();
+    const room = page.locator('.pp-room-group').first();
     const estimate = room.locator('.pp-price-estimate').first();
     await expect(estimate).toBeVisible();
     await expect(estimate).toContainText('Estimativa nacional');
@@ -127,44 +127,9 @@ for (const source of ['customers', 'serpapi'] as const) {
   });
 }
 
-async function checkHeightAnimation(
-  content: Locator,
-  direction: "open" | "close",
-  reduced: boolean,
-) {
-  await expect(content).toHaveAttribute(
-    "data-state",
-    direction === "open" ? "open" : "closed",
-  );
-  if (reduced) return;
-  await expect(content).toHaveCSS(
-    "animation-name",
-    direction === "open" ? "pp-content-open" : "pp-content-close",
-  );
-  const progress = await content.evaluate((node, direction) => {
-    const animation = node
-      .getAnimations()
-      .find(
-        (animation) =>
-          animation instanceof CSSAnimation &&
-          animation.animationName === `pp-content-${direction}`,
-      )!;
-    animation.pause();
-    animation.currentTime = 35;
-    const early = node.getBoundingClientRect().height;
-    animation.currentTime = direction === "open" ? 225 : 190;
-    const late = node.getBoundingClientRect().height;
-    animation.play();
-    return { early, late };
-  }, direction);
-  if (direction === "open")
-    expect(progress.late).toBeGreaterThan(progress.early);
-  else expect(progress.early).toBeGreaterThan(progress.late);
-}
-
 for (const width of [320, 375, 768, 1440]) {
   for (const reduced of [false, true]) {
-    test(`planning disclosures and grouped weeks at ${width}px; reduced motion=${reduced}`, async ({
+    test(`planning periods and grouped weeks at ${width}px; reduced motion=${reduced}`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 800 });
@@ -172,42 +137,15 @@ for (const width of [320, 375, 768, 1440]) {
         reducedMotion: reduced ? "reduce" : "no-preference",
       });
       await planning(page);
-      const period = page.locator(".pp-period").filter({
-        has: page.locator(".pp-period-name", { hasText: "Antes da mudança" }),
-      });
-      const trigger = period.locator(".pp-period-toggle");
-      const body = period.locator(":scope > .pp-period-body");
-      await expect(body).toBeHidden();
-      await trigger.click();
-      await checkHeightAnimation(body, "open", reduced);
-      await expect(body).toBeVisible();
-      expect(await trigger.getAttribute("aria-controls")).toBe(
-        await body.getAttribute("id"),
-      );
-      const roomName = await period
-        .locator(".pp-room-group")
-        .last()
-        .locator(".pp-room-name")
-        .innerText();
-      const room = period
-        .locator(".pp-room-group")
-        .filter({ has: page.locator(".pp-room-name", { hasText: roomName }) });
-      const roomTrigger = room.locator(
-        ":scope > [data-slot=collapsible-trigger]",
-      );
-      const roomContent = room.locator(
-        ":scope > [data-slot=collapsible-content]",
-      );
-      await expect(roomTrigger).toHaveAttribute("aria-expanded", "false");
-      await roomTrigger.click();
-      await checkHeightAnimation(roomContent, "open", reduced);
+      await page
+        .locator(".pp-period")
+        .filter({ has: page.locator(".pp-period-name", { hasText: "Antes da mudança" }) })
+        .click();
+      await expect(page).toHaveURL(/\/plano\/dinheiro\/etapas\/antes$/);
+      // Os ambientes se reordenam pela semana: depois da troca, o mesmo cômodo é achado pelo nome.
+      const roomName = await page.locator(".pp-room-group").last().locator(".pp-room-name").innerText();
+      const room = page.locator(".pp-room-group").filter({ has: page.locator(".pp-room-name", { hasText: roomName }) });
       await expect(room.getByRole("combobox")).toBeVisible();
-      await roomTrigger.click();
-      await checkHeightAnimation(roomContent, "close", reduced);
-      await expect(roomContent).toBeHidden();
-      await roomTrigger.focus();
-      await page.keyboard.press("Space");
-      await expect(roomTrigger).toHaveAttribute("aria-expanded", "true");
       const week = room.getByRole("combobox");
       await week.click();
       const list = page.getByRole("listbox");
@@ -244,19 +182,14 @@ for (const width of [320, 375, 768, 1440]) {
         });
         await page.keyboard.press("Escape");
       }
-      await trigger.click();
-      await checkHeightAnimation(body, "close", reduced);
-      await expect(body).toBeHidden();
-      const how = page.locator(".pp-how");
-      const howTrigger = how.locator("[data-slot=collapsible-trigger]");
-      const howBody = how.locator("[data-slot=collapsible-content]");
-      await howTrigger.click();
-      await checkHeightAnimation(howBody, "open", reduced);
-      await expect(howBody).toBeVisible();
-      await howTrigger.click();
-      await checkHeightAnimation(howBody, "close", reduced);
-      await expect(howBody).toBeHidden();
-      await expect(howTrigger).toBeFocused();
+      await page.getByRole("button", { name: "Voltar para Etapas de compra" }).click();
+      const how = page.getByRole("button", { name: "Como a semana é sugerida?" });
+      await how.click();
+      const sheet = page.getByRole("dialog", { name: "Como a semana é sugerida?" });
+      await expect(sheet).toBeVisible();
+      await sheet.getByRole("button", { name: "Fechar janela" }).click();
+      await expect(sheet).toBeHidden();
+      await expect(how).toBeFocused();
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,

@@ -49,7 +49,7 @@
     "test:google-auth-db": "node --import tsx tests/google-auth-db.mjs",
     "test:invitations-db": "node --import tsx tests/invitations-db.mjs",
     "test:product-scraper": "node --import tsx --test tests/product-scraper.mjs",
-    "test:purchase-plan": "node --import tsx --test tests/purchase-plan.mjs tests/purchase-scheduling.mjs",
+    "test:purchase-plan": "node --import tsx --test tests/purchase-plan.mjs tests/purchase-scheduling.mjs tests/plan-journey.mjs",
     "test:planning-db": "node --import tsx tests/planning-db.mjs",
     "test:feedback-db": "node --import tsx tests/feedback-db.mjs",
     "test:environment-name-db": "node --import tsx tests/environment-name-db.mjs",

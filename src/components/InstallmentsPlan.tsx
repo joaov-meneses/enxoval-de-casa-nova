@@ -1,14 +1,15 @@
 // "Parcelas por mês" no Planejamento (Fase 11.1): quanto da renda de cada mês já está comprometido com parcelas,
 // mais a previsão dos itens pendentes pela semana de compra, contra o teto mensal que o casal escolher.
 import type React from "react";
-import { useEffect, useId, useMemo, useState } from "react";
-import { CreditCard, TriangleAlert } from "@/src/components/icons";
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { ChevronLeft, ChevronRight, CreditCard, TriangleAlert } from "@/src/components/icons";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
 import { formatMonth, monthlyFlow, type FlowMonth } from "../planning/installments";
 import type { PurchasePlan } from "../planning/purchasePlan";
 import type { EnxovalItem, EnxovalSummary } from "../types";
+import { PlanSheet } from "./plan/PlanScreen";
 import "./installmentsPlan.css";
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
@@ -24,7 +25,22 @@ export function barRatio(cents: number, max: number) {
   return Math.min(1, Math.max(0.14, Math.pow(cents / max, 0.6)));
 }
 
-function MonthBar({ month, max, budget }: { month: FlowMonth; max: number; budget: number | null }) {
+/** No celular cabem quatro meses com texto legível; em telas largas, seis. */
+const NARROW = "(max-width: 719px)";
+function useMonthsPerPage() {
+  const narrow = useSyncExternalStore(
+    (notify) => {
+      const media = window.matchMedia(NARROW);
+      media.addEventListener("change", notify);
+      return () => media.removeEventListener("change", notify);
+    },
+    () => window.matchMedia(NARROW).matches,
+    () => true,
+  );
+  return narrow ? 4 : 6;
+}
+
+function MonthBar({ month, max, budget, onOpen }: { month: FlowMonth; max: number; budget: number | null; onOpen: (month: string) => void }) {
   const total = month.committedCents + month.forecastCents;
   const over = budget !== null && total > budget;
   // A coluna inteira usa a escala; o trecho assumido ocupa a parte proporcional dela.
@@ -35,9 +51,9 @@ function MonthBar({ month, max, budget }: { month: FlowMonth; max: number; budge
   }${over ? ", acima do teto" : ""}`;
   return (
     <li className={`flow-month${over ? " is-over" : ""}`}>
-      <button type="button" className="flow-bar-hit" aria-label={label}>
+      <button type="button" className="flow-bar-hit" aria-label={label} onClick={() => onOpen(month.month)}>
         <span className="flow-bar" aria-hidden="true">
-          <span className="flow-bar-value">{total > 0 ? `R$ ${compact.format(total / 100)}` : ""}</span>
+          <span className="flow-bar-value">{total > 0 ? compact.format(total / 100) : ""}</span>
           {month.forecastCents > 0 && <span className="flow-seg is-forecast" style={{ height: height(month.forecastCents) }} />}
           {month.committedCents > 0 && <span className="flow-seg is-committed" style={{ height: height(month.committedCents) }} />}
         </span>
@@ -49,7 +65,7 @@ function MonthBar({ month, max, budget }: { month: FlowMonth; max: number; budge
         </span>
       </button>
       <span className="flow-month-label" aria-hidden="true">
-        {over && <TriangleAlert size={11} aria-hidden="true" />}
+        {over && <TriangleAlert size={14} aria-hidden="true" />}
         {formatMonth(month.month).replace("/20", "/")}
       </span>
     </li>
@@ -62,13 +78,19 @@ export function InstallmentsPlan({
   plan,
   canEdit,
   onSaveBudget,
+  onOpenMonth,
 }: {
   enxoval: EnxovalSummary;
   items: EnxovalItem[];
   plan: PurchasePlan<EnxovalItem>;
   canEdit: boolean;
   onSaveBudget: (cents: number | null) => Promise<void>;
+  /** Abre as compras de um mês. */
+  onOpenMonth: (month: string) => void;
 }) {
+  const perPage = useMonthsPerPage();
+  const [start, setStart] = useState(0);
+  const [tableOpen, setTableOpen] = useState(false);
   const flow = useMemo(() => monthlyFlow(items, plan, enxoval.moveDate), [items, plan, enxoval.moveDate]);
   const budget = enxoval.monthlyBudgetCents ?? null;
   const [budgetText, setBudgetText] = useState(budget ? money.format(budget / 100) : "");
@@ -79,6 +101,8 @@ export function InstallmentsPlan({
   const max = Math.max(1, budget ?? 0, ...flow.months.map((month) => month.committedCents + month.forecastCents));
   const overCount = budget === null ? 0 : flow.months.filter((month) => month.committedCents + month.forecastCents > budget).length;
   const hasInstallments = items.some((item) => (item.installments ?? 1) > 1);
+  const from = Math.min(start, Math.max(0, flow.months.length - 1));
+  const shown = flow.months.slice(from, from + perPage);
 
   async function saveBudget() {
     const cents = Number(budgetText.replace(/\D/g, "")) || null;
@@ -179,24 +203,40 @@ export function InstallmentsPlan({
             <li><i className="flow-key is-forecast" aria-hidden="true" /> Previsão dos itens pendentes</li>
             {budget !== null && <li><i className="flow-key is-budget" aria-hidden="true" /> Teto de {wholeMoney.format(budget / 100)}</li>}
           </ul>
+          <p className="pp-hint">Valores em reais. Toque em um mês para ver as compras.</p>
           <div className="flow-chart" role="group" aria-label="Parcelas por mês">
             {budget !== null && budget <= max && (
               <span className="flow-budget-line" style={{ "--ratio": barRatio(budget, max) } as React.CSSProperties} aria-hidden="true" />
             )}
             <ol className="flow-months">
-              {flow.months.map((month) => (
-                <MonthBar key={month.month} month={month} max={max} budget={budget} />
+              {shown.map((month) => (
+                <MonthBar key={month.month} month={month} max={max} budget={budget} onOpen={onOpenMonth} />
               ))}
             </ol>
           </div>
+          {flow.months.length > perPage && (
+            <div className="flow-pager">
+              <Button variant="brand" size="brand" type="button" className="flow-page" aria-label="Meses anteriores"
+                disabled={from === 0} onClick={() => setStart(Math.max(0, from - perPage))}>
+                <ChevronLeft size={18} aria-hidden="true" />
+              </Button>
+              <span aria-live="polite">{formatMonth(shown[0].month)} a {formatMonth(shown.at(-1)!.month)}</span>
+              <Button variant="brand" size="brand" type="button" className="flow-page" aria-label="Próximos meses"
+                disabled={from + perPage >= flow.months.length} onClick={() => setStart(from + perPage)}>
+                <ChevronRight size={18} aria-hidden="true" />
+              </Button>
+            </div>
+          )}
           {flow.unscheduledCount > 0 && (
             <p className="pp-hint">
               {flow.unscheduledCount} {flow.unscheduledCount === 1 ? "item pendente ficou" : "itens pendentes ficaram"} fora da previsão: informe a data da mudança para encaixá-los nos meses.
             </p>
           )}
-          <details className="flow-table">
-            <summary>Ver em tabela</summary>
-            <table>
+          <Button variant="brand" size="brand" type="button" className="plan-text-button" onClick={() => setTableOpen(true)}>
+            Ver em tabela
+          </Button>
+          <PlanSheet title="Parcelas e previsão por mês" open={tableOpen} onClose={() => setTableOpen(false)}>
+            <table className="flow-table">
               <thead>
                 <tr><th scope="col">Mês</th><th scope="col">Parcelas assumidas</th><th scope="col">Previsão</th><th scope="col">Total</th></tr>
               </thead>
@@ -204,14 +244,14 @@ export function InstallmentsPlan({
                 {flow.months.map((month) => (
                   <tr key={month.month}>
                     <th scope="row">{formatMonth(month.month)}</th>
-                    <td>{money.format(month.committedCents / 100)}</td>
-                    <td>{money.format(month.forecastCents / 100)}</td>
-                    <td>{money.format((month.committedCents + month.forecastCents) / 100)}</td>
+                    <td data-label="Parcelas assumidas">{money.format(month.committedCents / 100)}</td>
+                    <td data-label="Previsão">{money.format(month.forecastCents / 100)}</td>
+                    <td data-label="Total">{money.format((month.committedCents + month.forecastCents) / 100)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </details>
+          </PlanSheet>
         </>
       )}
     </section>

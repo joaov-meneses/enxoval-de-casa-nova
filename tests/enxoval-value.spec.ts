@@ -239,7 +239,7 @@ for (const width of [375, 1440]) {
 
     test("planejamento mostra as parcelas por mês e Meu Lar os presentes", async ({ page }) => {
       await mockApp(page);
-      await page.goto("/app/home/plano");
+      await page.goto("/app/home/plano/dinheiro");
       const flow = page.getByRole("region", { name: "Orçamento e compras por mês" });
       await expect(flow).toBeVisible();
       await expect(flow.getByText("Comprometido nos próximos 3 meses")).toBeVisible();

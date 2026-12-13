@@ -37,8 +37,13 @@ async function setup(page: Page, options: { role?: string; moveDate?: string | n
   await page.goto('/app');
   await page.locator('.mobile-bottom-nav').getByRole('button', { name: /Planejamento/ }).click();
   await expect(page.locator('.pp')).toBeVisible();
+  await page.getByRole('button', { name: /^Dinheiro/ }).click();
+  await expect(page.getByRole('heading', { name: 'Dinheiro', exact: true })).toBeVisible();
   return { patches, fail: () => { failNext = true; } };
 }
+
+const openStages = (page: Page) => page.getByRole('button', { name: /^Etapas até a casa pronta/ }).click();
+const openPeriod = (page: Page, name: string) => page.locator('.pp-period').filter({ has: page.locator('.pp-period-name', { hasText: name }) }).click();
 
 async function noOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
@@ -50,15 +55,16 @@ for (const [size, width, height] of [['S', 320, 568], ['M', 375, 667], ['L', 425
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     const { patches, fail } = await setup(page);
+    await openStages(page);
     await expect(page.getByRole('region', { name: 'Conflitos do planejamento' })).toBeVisible();
-    await page.locator('.pp-period').last().locator('.pp-period-toggle').click();
+    await page.locator('.pp-period').last().click();
     await expect(page.locator('.purchase-price-opportunity')).toContainText('20% abaixo da referência');
     await expect(page.locator('.purchase-price-opportunity')).toContainText('8 ofertas comparáveis');
     await noOverflow(page);
     await page.screenshot({ path: `.tmp/planning-${width}.png`, fullPage: true });
 
-    const before = page.locator('.pp-period').filter({ has: page.locator('.pp-period-name', { hasText: 'Antes da mudança' }) });
-    await before.locator('.pp-period-toggle').click();
+    await page.goBack();
+    await openPeriod(page, 'Antes da mudança');
     await page.getByRole('button', { name: 'Ajustar sugestão de Geladeira', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Quando comprar: Geladeira' });
     await expect(dialog).toBeVisible();
@@ -91,12 +97,16 @@ for (const [size, width, height] of [['S', 320, 568], ['M', 375, 667], ['L', 425
     await expect(dialog.getByRole('alert')).toContainText('Não foi possível salvar');
     await dialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
 
+    await page.goBack();
+    await page.goBack();
     const budget = page.getByLabel('Quanto você pode destinar à casa por mês?', { exact: true });
     await budget.fill('50000'); await budget.press('Enter');
     await expect(budget).toHaveValue(/500,00/);
     await expect(page.locator('.pp-nino')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Ajuda do Nino' })).toHaveCount(0);
-    const date = (await before.locator('.pp-row').filter({ hasText: 'Geladeira' }).locator('.pp-row-week .pp-hint').innerText()).trim();
+    await openStages(page);
+    await openPeriod(page, 'Antes da mudança');
+    const date = (await page.locator('.pp-row').filter({ hasText: 'Geladeira' }).locator('.pp-row-week .pp-hint').innerText()).trim();
 
     await page.locator('.mobile-bottom-nav').getByRole('button', { name: /Meu enxoval/ }).click();
     const when = page.getByRole('button', { name: 'Quando comprar Geladeira', exact: true });
@@ -106,7 +116,8 @@ for (const [size, width, height] of [['S', 320, 568], ['M', 375, 667], ['L', 425
     await expect(edit.getByLabel('Entrega, montagem e instalação', { exact: true })).toHaveValue('6');
     await edit.getByRole('button', { name: 'Fechar janela', exact: true }).click();
     await page.locator('.mobile-bottom-nav').getByRole('button', { name: /Meu Lar/ }).click();
-    await expect(page.getByRole('button', { name: 'Ver planejamento', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Ver planejamento', exact: true }).click();
+    await expect(page).toHaveURL(/\/plano$/);
     await noOverflow(page);
     expect(errors).toEqual([]);
   });
@@ -115,13 +126,16 @@ for (const [size, width, height] of [['S', 320, 568], ['M', 375, 667], ['L', 425
 test('no move date keeps reference weeks and editors cannot change the monthly budget', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await setup(page, { role: 'editor', moveDate: null });
-  await expect(page.getByRole('region', { name: 'Conflitos do planejamento' })).toHaveCount(0);
   await expect(page.getByLabel('Quanto você pode destinar à casa por mês?', { exact: true })).toBeDisabled();
-  await expect(page.getByLabel('Data da mudança', { exact: true })).toBeDisabled();
-  await page.locator('.pp-period').first().locator('.pp-period-toggle').click();
+  await openStages(page);
+  await expect(page.getByRole('region', { name: 'Conflitos do planejamento' })).toHaveCount(0);
+  await page.locator('.pp-period').first().click();
   await page.getByRole('button', { name: 'Ajustar sugestão de Geladeira', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Quando comprar: Geladeira' });
   await expect(dialog.locator('.purchase-timing-date')).toContainText('antes da mudança');
   await dialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
   await noOverflow(page);
+  await page.locator('.mobile-bottom-nav').getByRole('button', { name: /Planejamento/ }).click();
+  await page.getByRole('button', { name: /^Minha mudança/ }).click();
+  await expect(page.locator('.date-picker-trigger')).toBeDisabled();
 });
