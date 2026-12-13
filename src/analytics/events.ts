@@ -29,8 +29,15 @@ export const EVENT_PROPERTIES = {
   product_imported: ['has_price'], price_history_viewed: [],
   invitation_sent: [], invitation_accepted: [],
   nino_used: ['feature', 'outcome', 'source'],
+  // Cabe no meu apê: tipo do espaço e do resultado, nunca nomes nem medidas.
+  room_space_saved: ['kind', 'action'], room_measures_opened: ['entry'], item_measured: ['source', 'has_place'],
+  fit_warning_shown: ['verdict', 'kind'], measure_suggestion: ['source', 'outcome'],
   nino_opened: ['mode', 'entry'], nino_message: ['mode', 'outcome', 'proposals'], nino_action: ['tool', 'outcome', 'mode'], items_imported: ['count', 'failed', 'stopped', 'catalog_applied'],
+  paste_list_imported: ['count', 'failed', 'rooms', 'new_rooms', 'from_headings', 'from_catalog', 'chosen', 'skipped_lines', 'blocked_by_plan', 'bought', 'locked_lines', 'redirected', 'moved'],
+  paste_list_undone: ['count'],
   items_exported: ['format', 'count'], plans_viewed: ['source', 'reason'],
+  // Casa toda com cadeado: o que a pessoa tentou num cômodo trancado (sem nomes). Abrir com vaga livre: servidor.
+  locked_room_tapped: ['reason'],
   plan_selected: ['plan', 'source'],
   checkout_started: ['plan'], checkout_failed: ['plan'], checkout_canceled: [],
   subscription_activated: ['plan', 'trial'], subscription_canceled: [],
@@ -43,6 +50,10 @@ export const EVENT_PROPERTIES = {
   document_uploaded: ['kind', 'source'], warranty_set: ['months'],
   offer_added: ['offers'], offer_promoted: ['cheapest'], offer_cheapest_found: ['savings_cents'],
   store_mode_opened: ['offline'], store_mode_item_checked: ['offline'], store_mode_offline_sync: ['count'],
+  // Até a chave: só a chave da etapa do catálogo ('custom' para etapa própria), nunca o título.
+  handover_date_set: ['off_plan'], handover_step_done: ['step'],
+  // Meu condomínio: só o canal do convite, nunca o código, o nome do prédio ou textos.
+  condo_invite_shared: ['channel'], condo_entry_opened: ['source'],
 } as const;
 
 export type AnalyticsEvent = keyof typeof EVENT_PROPERTIES;

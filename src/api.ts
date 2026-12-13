@@ -25,6 +25,7 @@ import type {
   ScrapedProductPreview,
 } from "./types";
 import type { HousewarmingManagement, HousewarmingSettings, HousewarmingEntry, PublicHousewarming } from './housewarming';
+import type { QuotaReservationResult } from './housewarmingQuotas';
 import { isDoneStatus, isItemStatus, normalizeItemStatus } from "./itemStatus";
 import { SESSION_AUTHENTICATED_EVENT, SESSION_EXPIRED_EVENT } from './sessionActivity';
 import * as analytics from './analytics';
@@ -41,6 +42,8 @@ import {
 } from "./plans";
 import type { GoogleAuthMode } from "../shared/googleAuth";
 import type { NinoHistoryTurn, NinoMode, NinoReply, NinoStatus } from "../shared/nino";
+import type { RoomSlots } from "../shared/lockedRooms";
+import type { HandoverState, HandoverStepRecord } from "../shared/handover";
 
 export type PaidPlanId = PaidPlanOffer["id"];
 
@@ -205,6 +208,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   } catch { /* Telemetry never changes the result of an API action. */ }
   return data as T;
 }
+
+/** Para módulos de feature (ex.: src/condo/api.ts) usarem o mesmo tratamento de erro, sessão e limites. */
+export { request as apiRequest };
 
 export function fetchBootstrap(enxovalId?: string) {
   const suffix = enxovalId ? `?enxovalId=${encodeURIComponent(enxovalId)}` : "";
@@ -548,6 +554,13 @@ export function deleteCategory(enxovalId: string, categoryId: string) {
     { method: "DELETE" },
   );
 }
+/** Casa toda com cadeado: abre um cômodo trancado usando uma vaga livre do plano gratuito. */
+export function openLockedRoom(enxovalId: string, categoryId: string) {
+  return request<{ categories: EnxovalCategory[]; roomSlots: RoomSlots }>(
+    `/api/categories/${encodeURIComponent(categoryId)}/open`,
+    { method: "POST", body: JSON.stringify({ enxovalId }) },
+  );
+}
 export function reorderItems(
   enxovalId: string,
   categoryId: string,
@@ -739,6 +752,19 @@ export const sendNinoMessage = (input: {
     body: JSON.stringify(input),
   });
 
+/** Até a chave: previsão das chaves e etapas da entrega (as etapas do catálogo nascem na primeira leitura com data). */
+const handoverPath = (enxovalId: string) => `/api/enxovais/${encodeURIComponent(enxovalId)}/handover`;
+export const fetchHandover = (enxovalId: string) => request<HandoverState>(handoverPath(enxovalId));
+export const saveHandover = (enxovalId: string, input: { keysExpectedOn?: string | null; offPlan?: boolean | null }) =>
+  request<HandoverState>(handoverPath(enxovalId), { method: "PUT", body: JSON.stringify(input) });
+export const addHandoverStep = (enxovalId: string, input: { title: string; month: string }) =>
+  request<HandoverStepRecord>(`${handoverPath(enxovalId)}/steps`, { method: "POST", body: JSON.stringify(input) });
+export const updateHandoverStep = (
+  enxovalId: string,
+  stepId: string,
+  input: { done?: boolean; hidden?: boolean; month?: string | null; title?: string },
+) => request<HandoverStepRecord>(`${handoverPath(enxovalId)}/steps/${encodeURIComponent(stepId)}`, { method: "PATCH", body: JSON.stringify(input) });
+
 export const assessItemDraft = (
   input: { enxovalId: string; name: string; classify: boolean },
   signal?: AbortSignal,
@@ -785,6 +811,21 @@ export const fetchPublicHousewarming = (slug: string) =>
 export const sendHousewarmingGuest = (slug: string, kind: 'reservations' | 'messages', input: {
   requestId: string; name: string; message: string; email?: string; itemId?: string;
 }) => request<{ id: string }>(`/api/public/housewarming/${encodeURIComponent(slug)}/${kind}`, { method: 'POST', body: JSON.stringify(input) });
+// Chá com cotas (src/housewarmingQuotas.ts).
+export const splitHousewarmingItem = (id: string, itemId: string, input: { count: number } | { valueCents: number }) =>
+  request<HousewarmingManagement>(`${housewarmingPath(id)}/quotas/${encodeURIComponent(itemId)}`, { method: 'PUT', body: JSON.stringify(input) });
+export const unsplitHousewarmingItem = (id: string, itemId: string) =>
+  request<HousewarmingManagement>(`${housewarmingPath(id)}/quotas/${encodeURIComponent(itemId)}`, { method: 'DELETE' });
+export const reserveHousewarmingQuotas = (slug: string, input: {
+  requestId: string; itemId: string; quotas: number; name: string; email: string; message: string;
+}) => request<QuotaReservationResult>(`/api/public/housewarming/${encodeURIComponent(slug)}/quotas`, { method: 'POST', body: JSON.stringify(input) });
+
+// "Cole a lista que você já tem" (src/utils/pasteList.ts).
+const pasteListPath = (id: string) => `/api/enxovais/${encodeURIComponent(id)}/paste-list`;
+export const fetchPasteListLimits = (id: string) =>
+  request<{ free: boolean; environments: number | null; itemsPerEnvironment: number | null; roomSlots?: RoomSlots; lockedCategoryIds?: string[] }>(`${pasteListPath(id)}/limits`);
+export const undoPasteList = (id: string, input: { itemIds: string[]; categoryIds: string[] }) =>
+  request<{ removedItems: string[]; removedCategories: string[] }>(`${pasteListPath(id)}/undo`, { method: 'POST', body: JSON.stringify(input) });
 
 export type {
   AuthUser,
@@ -912,3 +953,5 @@ export function startGoogleAuth(options: {
 export function disconnectGoogleAccount() {
   return request<ProfileData>("/api/profile/identities/google", { method: "DELETE" });
 }
+
+/** Para módulos de funcionalidade (ex.: src/fit/api.ts) usarem o mesmo tratamento de erros e de analytics. */

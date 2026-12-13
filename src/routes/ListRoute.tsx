@@ -17,13 +17,16 @@ X,
 } from "../components/icons";
 import { ImportItemsButton } from "../components/ImportItemsDialog";
 import { ListInsights,RoomSuggestions } from "../components/ListInsights";
+import { RoomMeasuresCard } from "../components/RoomMeasures";
 import { NextStepCard } from "../components/NextStepCard";
+import { LockedRoomCard } from "../components/LockedRooms";
 import { RoomIcon } from "../components/RoomIcon";
 import { SortableList } from "../components/SortableList";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import type { useWorkspace } from "../hooks/useWorkspace";
 import { moveCountdownLabel } from "../listInsights";
+import "../pasteList.css";
 
 type ListWorkspace = Pick<
   ReturnType<typeof useWorkspace>,
@@ -76,6 +79,12 @@ type ListWorkspace = Pick<
   | "isWorkspaceLoading"
   | "renderItem"
   | "weekGroups"
+  | "roomSlots"
+  | "activeCategoryLocked"
+  | "isOpeningRoom"
+  | "openRoomWithFreeSlot"
+  | "openAllRoomsPaywall"
+  | "setIsPasteListOpen"
 >;
 
 export default function ListRoute({
@@ -135,7 +144,15 @@ export default function ListRoute({
     isWorkspaceLoading,
     renderItem,
     weekGroups,
+    roomSlots,
+    activeCategoryLocked,
+    isOpeningRoom,
+    openRoomWithFreeSlot,
+    openAllRoomsPaywall,
+    setIsPasteListOpen,
   } = workspace;
+  // Cômodo trancado no plano gratuito aberto na lista (não vale na busca nem em "Últimas alterações").
+  const lockedRoom = activeCategoryLocked && activeCategory && !isSearching && !isShowingLatestChanges ? activeCategory : null;
   // No celular as ações ficam logo acima da busca, junto da lista que elas usam.
   const actionsAboveSearch = useIsCompact();
   const [isMoreOpen, setIsMoreOpen] = useState(false);
@@ -281,7 +298,7 @@ export default function ListRoute({
         variant="brand"
         size="brand"
         className="button button-dark button-small desktop-add-item"
-        onClick={() => setIsAddModalOpen(true)}
+        onClick={() => (lockedRoom ? openAllRoomsPaywall("add_item") : setIsAddModalOpen(true))}
       >
         <Plus size={17} /> Adicionar item
       </Button>
@@ -309,7 +326,7 @@ export default function ListRoute({
               {filteredItems.length}{" "}
               {filteredItems.length === 1 ? "item" : "itens"}
             </span>
-            {!isSearching && !isShowingLatestChanges && activeCategory && (
+            {!isSearching && !isShowingLatestChanges && activeCategory && !lockedRoom && (
               <Button
                 variant="brand"
                 size="brand"
@@ -336,6 +353,16 @@ export default function ListRoute({
             className={`category-list-swipe ${categorySwipeAnimationClass}`}
             style={categorySwipeStyle}
           >
+            {lockedRoom && (
+              <LockedRoomCard
+                roomName={lockedRoom.name}
+                itemCount={items.filter((item) => item.categoryId === lockedRoom.id).length}
+                slots={roomSlots}
+                busy={isOpeningRoom}
+                onOpenAll={() => openAllRoomsPaywall("room_card")}
+                onOpenThis={() => void openRoomWithFreeSlot(lockedRoom)}
+              />
+            )}
             {showNextStep && nextStep && (
               <NextStepCard
                 entry={nextStep.entry}
@@ -360,7 +387,7 @@ export default function ListRoute({
               />
             )}
             {/* Antes dos itens: no fim de uma lista longa, ninguém chegaria a ver. */}
-            {showRoomSuggestions && activeCategory && (
+            {showRoomSuggestions && activeCategory && !lockedRoom && (
               <RoomSuggestions
                 key={activeCategory.id}
                 roomName={activeCategory.name}
@@ -375,6 +402,9 @@ export default function ListRoute({
                   );
                 }}
               />
+            )}
+            {activeCategory && !isSearching && !isShowingLatestChanges && (
+              <RoomMeasuresCard key={`fit-${activeCategory.id}`} category={activeCategory} items={items} />
             )}
             {actionsAboveSearch && mobileActions}
             {/* A busca fica junto da lista que ela filtra, logo acima do progresso do ambiente. */}
@@ -478,10 +508,21 @@ export default function ListRoute({
                       ? "Tente buscar por outro nome, detalhe ou ambiente."
                       : activeFilterCount > 0
                         ? "Ajuste os filtros para ver mais itens."
-                        : activeCategory
+                        : lockedRoom
+                          ? "Este cômodo ainda não tem itens."
+                          : activeCategory
                           ? `Toque no botão abaixo para adicionar itens ao ambiente ${activeCategory.name}.`
                           : "Toque no botão abaixo para adicionar o primeiro item ao seu enxoval."}
                   </p>
+                  {!isSearching && activeFilterCount === 0 && activeEnxoval && (
+                    <button
+                      type="button"
+                      className="button button-outline list-empty-paste"
+                      onClick={() => setIsPasteListOpen(true)}
+                    >
+                      Colar uma lista que já tenho
+                    </button>
+                  )}
                 </div>
               )}
             </div>

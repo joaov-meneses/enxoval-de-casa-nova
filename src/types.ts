@@ -4,6 +4,7 @@ import type { PriceCategory, SpendingTier } from './planning/spending';
 import type { CatalogItemMeta, ItemPriority, ItemTiming } from './planning/purchasePlan';
 import type { RoomKey } from './onboarding/types';
 import type { AccountPlan } from './plans';
+import type { RoomSlots } from '../shared/lockedRooms';
 
 /** Item do catálogo mestre devolvido pela busca rápida (autocomplete). */
 export interface CatalogSearchResult {
@@ -112,6 +113,8 @@ export interface EnxovalCategory {
   id: string;
   name: string;
   sortOrder: number;
+  /** Trancado no plano gratuito: dá para ver os itens, não dá para mexer (ver `shared/lockedRooms.ts`). */
+  locked?: boolean;
 }
 
 /** Qual preço do produto o item acompanha: o normal (parcelado) ou o à vista no Pix. */
@@ -188,6 +191,11 @@ export interface ScrapedProductPreview {
   suggestedRoom?: RoomKey | null;
   /** A loja não deixou ler a página: só o nome (tirado do próprio link) é confiável; preço e foto ficam por conta da pessoa. */
   partial?: boolean;
+  /** Cabe no meu apê: medidas lidas da ficha da loja (cm) e de onde vieram. */
+  dimensions?: import('../shared/fit').Dimensions;
+  dimensionsSource?: string | null;
+  /** Sem medidas na ficha, mas com texto que o Claude pode ler (POST /api/products/measurements). */
+  measurementsReadable?: boolean;
 }
 
 export interface PriceHistoryPoint {
@@ -393,6 +401,8 @@ export interface EnxovalWorkspace {
   members: EnxovalMember[];
   categories: EnxovalCategory[];
   items: EnxovalItem[];
+  /** Vagas de cômodo do plano gratuito (limite nulo no pago). */
+  roomSlots?: RoomSlots | null;
 }
 
 export interface BootstrapData {
@@ -402,6 +412,7 @@ export interface BootstrapData {
   members: EnxovalMember[];
   categories: EnxovalCategory[];
   items: EnxovalItem[];
+  roomSlots?: RoomSlots | null;
 }
 
 /** Respostas do Nino (Jev) para um item que a pessoa está cadastrando. Cada parte vem vazia quando não há certeza. */

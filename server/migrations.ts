@@ -7,7 +7,12 @@ import { migrateGrowth } from './growthSchema.ts';
 import { migrateFiscal } from './fiscal/schema.ts';
 import { migrateEnxovalValue } from './enxovalValueSchema.ts';
 import { migrateHousewarming } from './housewarmingSchema.ts';
+import { migrateHousewarmingQuotas } from './housewarmingQuotasSchema.ts';
 import { migrateNino } from './nino/schema.ts';
+import { migrateLockedRooms } from './lockedRooms/schema.ts';
+import { migrateHandover } from './handover/schema.ts';
+import { migrateFit } from './fit/schema.ts';
+import { migrateCondo } from './condo/schema.ts';
 import { getPool } from './database.ts';
 import { migrateCatalogPricing } from './catalog/pricingSchema.ts';
 
@@ -703,7 +708,12 @@ export async function migrateDatabase() {
   await migrateFiscal(pool);
   await migrateEnxovalValue(pool);
   await migrateHousewarming(pool);
+  await migrateHousewarmingQuotas(pool);
   await migrateNino(pool);
+  await migrateLockedRooms(pool);
+  await migrateHandover(pool);
+  await migrateFit(pool);
+  await migrateCondo(pool);
 
   const usersResult = await pool.query<UserRow>(`
     SELECT DISTINCT u.id, u.name

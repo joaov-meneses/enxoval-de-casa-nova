@@ -14,6 +14,7 @@ type ItemStatus,
 } from "../itemStatus";
 import { AddChoiceDialog } from "./AddChoiceDialog";
 import { NinoAssistant } from "./NinoAssistant";
+import { PasteListDialog } from "./PasteListDialog";
 import { AddItemModal } from "./AddItemModal";
 import { Dialog } from "./Dialog";
 import { FeedbackDialog } from "./FeedbackDialog";
@@ -75,6 +76,7 @@ type DialogWorkspace = Pick<
   | "dialogError"
   | "isAddModalOpen"
   | "addItem"
+  | "addItemReturningItem"
   | "activeCategory"
   | "isFilterOpen"
   | "setIsFilterOpen"
@@ -165,6 +167,9 @@ type DialogWorkspace = Pick<
   | "handleRevokeInvitation"
   | "inviteNotice"
   | "handleRefresh"
+  | "isPasteListOpen"
+  | "setIsPasteListOpen"
+  | "showToast"
 >;
 
 export function WorkspaceDialogs({
@@ -223,6 +228,7 @@ export function WorkspaceDialogs({
     dialogError,
     isAddModalOpen,
     addItem,
+    addItemReturningItem,
     activeCategory,
     isFilterOpen,
     setIsFilterOpen,
@@ -313,6 +319,9 @@ export function WorkspaceDialogs({
     handleRevokeInvitation,
     inviteNotice,
     handleRefresh,
+    isPasteListOpen,
+    setIsPasteListOpen,
+    showToast,
   } = workspace;
   return (
     <>
@@ -363,6 +372,10 @@ export function WorkspaceDialogs({
           setWorkspaceView("store");
           window.scrollTo({ top: 0 });
         }}
+        onCondo={() => {
+          setWorkspaceView("condo");
+          window.scrollTo({ top: 0 });
+        }}
       />
       <AddChoiceDialog
         isOpen={isAddChoiceOpen}
@@ -370,7 +383,20 @@ export function WorkspaceDialogs({
         onItem={() => setIsAddModalOpen(true)}
         onCategory={openCreateCategory}
         onNino={ninoStatus?.available ? () => openNino("box", "add_choice") : undefined}
+        onPaste={activeEnxoval ? () => setIsPasteListOpen(true) : undefined}
       />
+      {activeEnxoval && (
+        <PasteListDialog
+          isOpen={isPasteListOpen}
+          onClose={() => setIsPasteListOpen(false)}
+          enxovalId={activeEnxoval.id}
+          categories={categories}
+          items={items}
+          activeCategoryId={activeCategoryId}
+          onRefresh={handleRefresh}
+          showToast={showToast}
+        />
+      )}
       {activeEnxoval && (
         <NinoAssistant
           open={ninoPanel}
@@ -443,7 +469,8 @@ export function WorkspaceDialogs({
       <AddItemModal
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
-        onAdd={addItem}
+        // Devolve o item criado: as medidas lidas do link são gravadas nele logo depois (Cabe no meu apê).
+        onAdd={addItemReturningItem}
         defaultCategoryId={activeCategory?.id ?? ""}
         categories={categories}
         members={members}
