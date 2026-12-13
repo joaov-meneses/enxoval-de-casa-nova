@@ -23,7 +23,7 @@
 
 ### 3. Conversa com o Nino
 
-- Mesma janela, aba **Conversa**. Usa as mesmas ferramentas, com histórico das últimas 12 falas. Perguntas sobre a lista são respondidas com as ferramentas de leitura. Pedido fora do assunto do enxoval recebe resposta curta dizendo que não é com ele.
+- Mesma janela, aba **Conversa**. Usa as mesmas ferramentas, com histórico das últimas 12 falas (desde a [Fase 0 de segurança](./nino-fase0-2026-12-13.md) o histórico fica no servidor e o app não o envia mais). Perguntas sobre a lista são respondidas com as ferramentas de leitura. Pedido fora do assunto do enxoval recebe resposta curta dizendo que não é com ele.
 - Observação: a linha R12 do inventário dizia "não mostrar chat livre"; o chat entrou a pedido do dono do projeto, preso às mesmas seis ferramentas.
 
 ### 4. Evals, métricas e limites

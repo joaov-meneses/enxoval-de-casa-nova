@@ -40,7 +40,7 @@ As capturas finais ficam em `design/inventario/capturas/` (reduzidas e mascarada
 | T14 | Central de ajuda | `/app` (modal) | autenticado | escolha do assunto. Formulário de envio: **não verificado** (enviaria mensagem) | `T14-ajuda.webp` | verificada |
 | T15 | Funil de entrada | `/comecar` | autenticado, sem enxoval | boas-vindas, nome, momento, data, orçamento, preocupações, plano pronto, ambientes, comparação com lista genérica, salvar | `T15-funil-*.webp` | verificada. Etapas de estado, clima, tipo de casa, pessoas, espaços, itens que já tem e estilo foram percorridas sem captura de tela |
 | T16 | Esqueci minha senha | `/esqueci-senha` | público | padrão | `T16-esqueci-senha.webp` | verificada. Envio do e-mail: **não verificado** |
-| T17 | Política de privacidade | `/privacidade` | público | topo da página | `T17-privacidade.webp` | verificada |
+| T17 | Política de privacidade | `/privacidade` | público | topo da página | `T17-privacidade.webp` | verificada. Texto do Nino (Claude/Anthropic, histórico de 30 min) revisado em 2026-12-13; captura não refeita. |
 | T18 | Troca de senha obrigatória | `/change-password` | autenticado, com troca pendente | | | **não verificado**: exige conta marcada para trocar a senha |
 | T19 | Redefinir senha | `/redefinir-senha` | público, com token do e-mail | | | **não verificado**: exige o link enviado por e-mail |
 | T20 | Convite recebido | `/convite` | público, com token do e-mail | novo convidado e conta existente (com e-mail/senha ou Google); recuperação de `casamia:pending_invite_token` via `sessionStorage` em retorno `?auth_error=invite_email_mismatch` | | verificada por Playwright simulado (`tests/google-auth-ui.spec.ts`) em 320, 375, 425 e 1366 px; fluxo completo por e-mail depende de token real |
