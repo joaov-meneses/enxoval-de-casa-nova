@@ -519,13 +519,19 @@ function SpaceForm({
           maxLength={MAX_SPACE_NAME_LENGTH}
           placeholder={NAME_PLACEHOLDER[kind]}
           autoComplete="off"
-          list={kind === "comodo" ? `${id}-rooms` : undefined}
           disabled={busy}
           onChange={(event) => setName(event.target.value)}
         />
-        <datalist id={`${id}-rooms`}>
-          {roomNames.map((room) => <option key={room} value={room} />)}
-        </datalist>
+        {/* Botões no lugar do <datalist>: a lista nativa sai do diálogo e ignora o tema. */}
+        {kind === "comodo" && (
+          <div className="fit-name-options" role="group" aria-label="Sugestões de nome">
+            {roomNames.map((room) => (
+              <button key={room} type="button" className="fit-name-option" aria-pressed={name === room} disabled={busy} onClick={() => setName(room)}>
+                {room}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <DimensionFields id={`${id}-dims`} legend="Medidas" texts={texts} onChange={setTexts} dimensions={dimensions} disabled={busy} labels={labels} />
       {error && <p className="fit-field-error" role="alert">{error}</p>}

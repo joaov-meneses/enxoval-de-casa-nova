@@ -226,6 +226,35 @@
   gap: 0;
   min-width: 0;
 }
+.fit-name-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  min-width: 0;
+}
+.fit-name-option {
+  max-width: 100%;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid color-mix(in oklab, var(--cm-sand) 80%, #fff);
+  border-radius: 8px;
+  background: #fff;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--cm-text);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.fit-name-option[aria-pressed="true"] {
+  border-color: var(--cm-primary-dark);
+  background: color-mix(in oklab, var(--cm-primary) 10%, var(--cm-bg));
+}
+.fit-name-option:focus-visible {
+  outline: 2px solid var(--cm-primary-dark);
+  outline-offset: 2px;
+}
 .fit-field input,
 .fit-input-unit input {
   width: 100%;

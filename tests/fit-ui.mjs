@@ -119,6 +119,14 @@ try {
     assert.equal(await dialog.getByLabel('Profundidade').count(), 0, 'porta não pede profundidade');
     await dialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
 
+    // Cômodo inteiro: o nome é sugerido por botões dentro do diálogo, sem lista nativa.
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('casamia:open-room-measures', { detail: { categoryId: 'living', entry: 'test' } })));
+    await dialog.getByRole('button', { name: /Medir o cômodo/ }).click();
+    await dialog.getByRole('button', { name: 'Sala', exact: true }).click();
+    assert.equal(await dialog.getByLabel('Nome (opcional)').inputValue(), 'Sala');
+    await assertFits(page, `${width}px sugestões de nome`);
+
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     console.log(`PASS: medidas cabem na tela, avisam e guardam um nicho em ${width}px.`);
