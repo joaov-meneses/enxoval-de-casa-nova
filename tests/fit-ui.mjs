@@ -100,6 +100,7 @@ try {
     await dialog.getByText('Itens para conferir').waitFor();
     await assertFits(page, `${width}px lista`);
 
+    await dialog.getByRole('heading', { name: 'Medidas anotadas' }).waitFor();
     await dialog.getByRole('button', { name: /Anotar outro espaço/ }).click();
     await dialog.getByRole('radio', { name: 'Nicho ou vão' }).check();
     await dialog.getByLabel('Nome (opcional)').fill('Vão do micro-ondas');

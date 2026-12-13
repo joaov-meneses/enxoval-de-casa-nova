@@ -34,6 +34,8 @@ export type Dimension = 'width' | 'height' | 'depth';
 export const DIMENSIONS: readonly Dimension[] = ['width', 'height', 'depth'];
 
 export const DIMENSION_LABEL: Record<Dimension, string> = { width: 'largura', height: 'altura', depth: 'profundidade' };
+/** No cômodo inteiro, a medida de fundo se chama comprimento. */
+export const ROOM_DIMENSION_LABEL: Record<Dimension, string> = { ...DIMENSION_LABEL, depth: 'comprimento' };
 export const DIMENSION_SHORT: Record<Dimension, string> = { width: 'L', height: 'A', depth: 'P' };
 
 export interface Dimensions {
@@ -379,7 +381,7 @@ export function fitInRoom(item: Partial<Dimensions>, room: SpaceLike): FitResult
       const gapCm = roundCm(floorRoom[index] - floorItem[index]);
       const dimension: Dimension = floorRoom[index] === roomWidth ? 'width' : 'depth';
       checks.push({ dimension, itemCm: floorItem[index], spaceCm: floorRoom[index], gapCm, neededGapCm: 0, status: gapCm < 0 ? 'short' : 'ok' });
-      if (gapCm < 0) messages.push(`Passa ${cmText(gapCm)} da ${DIMENSION_LABEL[dimension]} do cômodo.`);
+      if (gapCm < 0) messages.push(`Passa ${cmText(gapCm)} da ${ROOM_DIMENSION_LABEL[dimension]} do cômodo.`);
     }
   }
   const verdict: FitVerdict = checks.some(check => check.status === 'short') ? 'doesnt_fit' : checks.length ? 'fits' : 'unknown';

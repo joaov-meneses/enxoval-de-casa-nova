@@ -179,18 +179,22 @@
   color: color-mix(in oklab, var(--cm-bg) 18%, var(--cm-text));
 }
 .fit-kind-options {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .fit-kind {
   position: relative;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  min-height: 44px;
-  padding: 8px 16px;
+  justify-content: center;
+  text-align: center;
+  line-height: 1.25;
+  min-height: 52px;
+  padding: 6px 8px;
   border: 1px solid color-mix(in oklab, var(--cm-sand) 80%, #fff);
-  border-radius: 999px;
+  border-radius: 11px;
   background: #fff;
   font-size: 15px;
   font-weight: 600;

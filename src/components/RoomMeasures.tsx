@@ -21,6 +21,7 @@ import type { EnxovalCategory, EnxovalItem, ScrapedProductPreview } from "../typ
 import {
   DIMENSIONS,
   DIMENSION_LABEL,
+  ROOM_DIMENSION_LABEL,
   MAX_SPACE_NAME_LENGTH,
   MAX_SPACES_PER_ROOM,
   SPACE_KINDS,
@@ -94,11 +95,11 @@ function textsFrom(dimensions: Partial<Dimensions> | null | undefined): Dimensio
 }
 
 /** Lê os três textos. Devolve as medidas ou a primeira mensagem de erro. */
-function readTexts(texts: DimensionTexts, only: Dimension[] = [...DIMENSIONS]): { dimensions: Dimensions; error: string | null } {
+function readTexts(texts: DimensionTexts, only: Dimension[] = [...DIMENSIONS], labels = DIMENSION_LABEL): { dimensions: Dimensions; error: string | null } {
   const dimensions: Dimensions = { widthCm: null, heightCm: null, depthCm: null };
   for (const dimension of only) {
     const parsed = parseLengthCm(texts[dimension]);
-    if ("error" in parsed) return { dimensions, error: `${capitalize(DIMENSION_LABEL[dimension])}: ${parsed.error}` };
+    if ("error" in parsed) return { dimensions, error: `${capitalize(labels[dimension])}: ${parsed.error}` };
     dimensions[dimensionKey(dimension)] = parsed.value;
   }
   return { dimensions, error: null };
@@ -117,6 +118,7 @@ function DimensionFields({
   disabled,
   dimensions = DIMENSIONS,
   legend,
+  labels = DIMENSION_LABEL,
 }: {
   id: string;
   texts: DimensionTexts;
@@ -124,6 +126,7 @@ function DimensionFields({
   disabled?: boolean;
   dimensions?: readonly Dimension[];
   legend: string;
+  labels?: Record<Dimension, string>;
 }) {
   const [errors, setErrors] = useState<Partial<Record<Dimension, string>>>({});
   return (
@@ -132,7 +135,7 @@ function DimensionFields({
       <div className="fit-dimension-grid" data-count={dimensions.length}>
         {dimensions.map((dimension) => (
           <div key={dimension} className="fit-dimension">
-            <label htmlFor={`${id}-${dimension}`}>{capitalize(DIMENSION_LABEL[dimension])}</label>
+            <label htmlFor={`${id}-${dimension}`}>{capitalize(labels[dimension])}</label>
             <div className="fit-input-unit">
               <input
                 id={`${id}-${dimension}`}
@@ -438,12 +441,15 @@ function SpaceForm({
   space,
   defaultKind,
   hasRoom,
+  roomNames,
   onDone,
 }: {
   categoryId: string;
   space?: RoomSpace;
   defaultKind: SpaceKind;
   hasRoom: boolean;
+  /** Ambientes já cadastrados, sugeridos como nome do cômodo. */
+  roomNames: string[];
   onDone: (saved?: RoomSpace) => void;
 }) {
   const id = useId();
@@ -455,10 +461,11 @@ function SpaceForm({
   const firstField = useRef<HTMLInputElement>(null);
   useEffect(() => { firstField.current?.focus({ preventScroll: true }); }, []);
   const dimensions: Dimension[] = kind === "porta" ? ["width", "height"] : [...DIMENSIONS];
+  const labels = kind === "comodo" ? ROOM_DIMENSION_LABEL : DIMENSION_LABEL;
   const kinds = SPACE_KINDS.filter((option) => option !== "comodo" || !hasRoom || space?.kind === "comodo");
 
   async function submit() {
-    const { dimensions: values, error: invalid } = readTexts(texts, dimensions);
+    const { dimensions: values, error: invalid } = readTexts(texts, dimensions, labels);
     if (invalid) { setError(invalid); return; }
     if (!hasAnyDimension(values)) { setError("Anote pelo menos uma medida."); return; }
     if (kind === "porta" && (values.widthCm === null || values.heightCm === null)) {
@@ -512,11 +519,15 @@ function SpaceForm({
           maxLength={MAX_SPACE_NAME_LENGTH}
           placeholder={NAME_PLACEHOLDER[kind]}
           autoComplete="off"
+          list={kind === "comodo" ? `${id}-rooms` : undefined}
           disabled={busy}
           onChange={(event) => setName(event.target.value)}
         />
+        <datalist id={`${id}-rooms`}>
+          {roomNames.map((room) => <option key={room} value={room} />)}
+        </datalist>
       </div>
-      <DimensionFields id={`${id}-dims`} legend="Medidas" texts={texts} onChange={setTexts} dimensions={dimensions} disabled={busy} />
+      <DimensionFields id={`${id}-dims`} legend="Medidas" texts={texts} onChange={setTexts} dimensions={dimensions} disabled={busy} labels={labels} />
       {error && <p className="fit-field-error" role="alert">{error}</p>}
       <div className="fit-actions">
         <Button variant="brand" size="brand" type="button" className="button button-dark button-small" disabled={busy} onClick={() => void submit()}>
@@ -544,7 +555,7 @@ function SpaceRow({
   const [error, setError] = useState("");
   const dims = space.kind === "porta"
     ? `${cmNumberText(space.widthCm) || "?"} × ${cmNumberText(space.heightCm) || "?"} cm (L × A)`
-    : `${formatDimensions(space)} (L × A × P)`;
+    : `${formatDimensions(space)} (L × A × ${space.kind === "comodo" ? "C" : "P"})`;
   return (
     <li className="fit-space">
       <div className="fit-space-text">
@@ -609,11 +620,13 @@ function useRoomWarnings(items: Pick<EnxovalItem, "id" | "name" | "categoryId">[
 
 function RoomMeasuresDialog({
   category,
+  categories,
   items,
   isOpen,
   onClose,
 }: {
   category: EnxovalCategory | null;
+  categories: EnxovalCategory[];
   items: EnxovalItem[];
   isOpen: boolean;
   onClose: () => void;
@@ -624,6 +637,7 @@ function RoomMeasuresDialog({
   const warnings = useRoomWarnings(items, category?.id ?? "");
   useEffect(() => { if (!isOpen) setEditing(null); }, [isOpen]);
   if (!category) return null;
+  const roomNames = categories.map((entry) => entry.name);
   const hasRoom = spaces.some((space) => space.kind === "comodo");
   const full = spaces.length >= MAX_SPACES_PER_ROOM;
   const defaultKind: SpaceKind = hasRoom ? "nicho" : "comodo";
@@ -631,11 +645,11 @@ function RoomMeasuresDialog({
     <Dialog title="Medidas do cômodo" isOpen={isOpen} onClose={onClose} className="fit-dialog">
       <div className="fit-dialog-body">
         <section className="fit-opening" aria-labelledby="fit-opening-title">
-          <h3 id="fit-opening-title">{spaces.length ? category.name : `Anote as medidas: ${category.name}`}</h3>
+          <h3 id="fit-opening-title">{spaces.length ? "Medidas anotadas" : "Anote as medidas"}</h3>
           <p>
             {spaces.length
-              ? `${spaces.length} ${spaces.length === 1 ? "espaço anotado" : "espaços anotados"}. Quanto mais nichos e portas, melhor o aviso de que algo não cabe.`
-              : "Meça o cômodo, os nichos e as portas. Quando o item tiver medidas, avisamos se ele não cabe ou não passa."}
+              ? `${category.name}: ${spaces.length} ${spaces.length === 1 ? "espaço anotado" : "espaços anotados"}. Quanto mais nichos e portas, melhor o aviso de que algo não cabe.`
+              : `${category.name}: meça o cômodo, os nichos e as portas. Quando o item tiver medidas, avisamos se ele não cabe ou não passa.`}
           </p>
           {editing === null && !full && (
             <Button variant="brand" size="brand" type="button" className="button button-dark button-small" onClick={() => setEditing("new")}>
@@ -646,7 +660,7 @@ function RoomMeasuresDialog({
         </section>
 
         {editing === "new" && (
-          <SpaceForm categoryId={category.id} defaultKind={defaultKind} hasRoom={hasRoom} onDone={() => setEditing(null)} />
+          <SpaceForm categoryId={category.id} defaultKind={defaultKind} hasRoom={hasRoom} roomNames={roomNames} onDone={() => setEditing(null)} />
         )}
 
         {status === "loading" && !spaces.length && <p className="fit-hint" role="status">Carregando medidas…</p>}
@@ -662,7 +676,7 @@ function RoomMeasuresDialog({
             {spaces.map((space) =>
               editing === space.id ? (
                 <li key={space.id} className="fit-space is-editing">
-                  <SpaceForm categoryId={category.id} space={space} defaultKind={space.kind} hasRoom={hasRoom} onDone={() => setEditing(null)} />
+                  <SpaceForm categoryId={category.id} space={space} defaultKind={space.kind} hasRoom={hasRoom} roomNames={roomNames} onDone={() => setEditing(null)} />
                 </li>
               ) : (
                 <SpaceRow key={space.id} space={space} disabled={editing !== null} onEdit={() => setEditing(space.id)} />
@@ -716,7 +730,7 @@ export function RoomMeasuresHost({
     return () => window.removeEventListener(ROOM_MEASURES_EVENT, open);
   }, []);
   const category = categories.find((entry) => entry.id === categoryId) ?? null;
-  return <RoomMeasuresDialog category={category} items={items} isOpen={Boolean(category)} onClose={() => setCategoryId(null)} />;
+  return <RoomMeasuresDialog category={category} categories={categories} items={items} isOpen={Boolean(category)} onClose={() => setCategoryId(null)} />;
 }
 
 /* ------------------------------------------------------------ cartão na lista do ambiente */
