@@ -14,7 +14,7 @@ export const NINO_READ_TOOLS = ['buscar_itens', 'resumo_da_lista'] as const;
 export type NinoReadTool = (typeof NINO_READ_TOOLS)[number];
 
 export const NINO_MAX_MESSAGE_LENGTH = 500;
-/** Mensagens anteriores que o app manda junto no chat (as mais recentes). */
+/** Falas que o servidor guarda por conversa (as mais recentes). */
 export const NINO_MAX_HISTORY = 12;
 
 export interface NinoCategoryRef {

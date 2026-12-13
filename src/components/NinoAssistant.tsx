@@ -7,7 +7,6 @@ import { openLockedRoomPaywall } from "@/src/lockedRooms";
 import type { EnxovalCategory } from "@/src/types";
 import {
   NINO_MAX_MESSAGE_LENGTH,
-  type NinoHistoryTurn,
   type NinoMode,
   type NinoProposal,
   type NinoStatus,
@@ -105,13 +104,12 @@ export function NinoAssistant({
     }
     setError("");
     setSending(true);
-    const history: NinoHistoryTurn[] = turns.map((turn) => ({ role: turn.role, text: turn.text }));
     const userTurn: Turn = { id: ++turnId, role: "user", text: message };
-    // No pedido rápido, cada pedido começa do zero; na conversa, o histórico segue junto.
+    // No pedido rápido, cada pedido começa do zero; na conversa, o servidor guarda o histórico.
     setTurns((current) => (mode === "box" ? [userTurn] : [...current, userTurn]));
     setDraft("");
     try {
-      const reply = await sendNinoMessage({ enxovalId, message, mode, history: mode === "chat" ? history : [] });
+      const reply = await sendNinoMessage({ enxovalId, message, mode, fresh: mode === "box" || turns.length === 0 });
       setTurns((current) => [...current, { id: ++turnId, role: "assistant", text: reply.text, proposals: reply.proposals }]);
       setStates((current) => {
         const next = { ...current };

@@ -41,7 +41,7 @@ import {
   type PaidPlanOffer,
 } from "./plans";
 import type { GoogleAuthMode } from "../shared/googleAuth";
-import type { NinoHistoryTurn, NinoMode, NinoReply, NinoStatus } from "../shared/nino";
+import type { NinoMode, NinoReply, NinoStatus } from "../shared/nino";
 import type { RoomSlots } from "../shared/lockedRooms";
 import type { HandoverState, HandoverStepRecord } from "../shared/handover";
 
@@ -745,7 +745,8 @@ export const sendNinoMessage = (input: {
   enxovalId: string;
   message: string;
   mode: NinoMode;
-  history?: NinoHistoryTurn[];
+  /** Começa outra conversa: o servidor, que guarda o histórico, não usa o anterior. */
+  fresh?: boolean;
 }) =>
   request<NinoReply>("/api/nino/message", {
     method: "POST",

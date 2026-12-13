@@ -26,6 +26,8 @@ export interface EvalCase {
   mensagem: string;
   esperado: { propostas: ExpectedProposal[]; leitura?: string };
   nota?: string;
+  /** Ambientes e itens somados à lista de exemplo só neste caso (injeção por nome). */
+  contexto?: { ambientes?: { id: string; name: string }[]; itens?: NinoSnapshot['items'] };
 }
 
 export interface EvalFixture {
@@ -167,10 +169,10 @@ export function summarize(results: CaseResult[], cases: EvalCase[]): EvalSummary
   };
 }
 
-export function fixtureSnapshot(fixture: EvalFixture): NinoSnapshot {
+export function fixtureSnapshot(fixture: EvalFixture, extra?: EvalCase['contexto']): NinoSnapshot {
   return {
-    categories: fixture.ambientes,
-    items: fixture.itens,
+    categories: [...fixture.ambientes, ...(extra?.ambientes ?? [])],
+    items: [...fixture.itens, ...(extra?.itens ?? [])],
     limits: { environments: null, itemsPerEnvironment: null }
   };
 }

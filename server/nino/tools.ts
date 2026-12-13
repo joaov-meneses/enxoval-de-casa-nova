@@ -38,7 +38,7 @@ export interface NinoSnapshot {
 
 export const LOCKED_ROOM_WARNING = 'Este cômodo está trancado no plano gratuito.';
 
-function isLocked(snapshot: NinoSnapshot, categoryId: string | null | undefined) {
+export function isLocked(snapshot: NinoSnapshot, categoryId: string | null | undefined) {
   return Boolean(categoryId) && (snapshot.lockedCategoryIds ?? []).includes(categoryId!);
 }
 
@@ -274,7 +274,7 @@ function runSummary(snapshot: NinoSnapshot) {
   ].join('\n');
 }
 
-function itemsInCategory(snapshot: NinoSnapshot, categoryId: string) {
+export function itemsInCategory(snapshot: NinoSnapshot, categoryId: string) {
   return snapshot.items.filter(item => item.categoryId === categoryId).length;
 }
 
@@ -439,20 +439,4 @@ export async function runNinoTool(name: string, rawInput: unknown, snapshot: Nin
     if (err instanceof ToolInputError) return { kind: 'error', content: err.message };
     throw err;
   }
-}
-
-/** Lista compacta para o contexto do modelo. Acima do teto, o modelo usa buscar_itens. */
-export const CONTEXT_ITEM_LIMIT = 120;
-export function describeSnapshot(snapshot: NinoSnapshot) {
-  const environments = snapshot.categories
-    .map(category => `${category.name} (${itemsInCategory(snapshot, category.id)} itens${isLocked(snapshot, category.id) ? ', trancado' : ''})`)
-    .join(', ') || 'nenhum';
-  const lockedNote = (snapshot.lockedCategoryIds ?? []).length > 0
-    ? '\nAmbientes trancados estão no plano gratuito: dá para consultar, mas mudanças neles só valem abrindo todos os cômodos. Se a pessoa pedir uma mudança num deles, proponha mesmo assim: o app avisa e mostra como abrir.'
-    : '';
-  const header = `Ambientes: ${environments}.${lockedNote}`;
-  if (snapshot.items.length > CONTEXT_ITEM_LIMIT)
-    return `${header}\nA lista tem ${snapshot.items.length} itens: use buscar_itens para achar um item.`;
-  const lines = snapshot.items.map(item => itemLine(snapshot, item));
-  return `${header}\nItens (${snapshot.items.length}):\n${lines.join('\n') || '(lista vazia)'}`;
 }

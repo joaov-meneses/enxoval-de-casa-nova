@@ -15,15 +15,15 @@ import { isAccountPlan, ninoDailyLimit, planLimits, type AccountPlan } from '../
 import { isItemStatus } from '../../src/itemStatus.ts';
 import type { AuthUser, EnxovalCategory, EnxovalItem } from '../../src/types.ts';
 import {
-  NINO_MAX_HISTORY,
   NINO_MAX_MESSAGE_LENGTH,
   NINO_MODES,
-  type NinoHistoryTurn,
   type NinoMode,
   type NinoReply,
   type NinoStatus
 } from '../../shared/nino.ts';
-import { getNinoModel, isNinoConfigured, NINO_MODEL_ID, runNinoTurn, type NinoUsage } from './agent.ts';
+import { getNinoModel, isNinoConfigured, NINO_MODEL_ID, NinoTurnError, runNinoTurn, type NinoUsage } from './agent.ts';
+import { isNinoBudgetExhausted } from './budget.ts';
+import { loadNinoHistory, saveNinoHistory } from './history.ts';
 import type { NinoAssessor, NinoSnapshot } from './tools.ts';
 import { computeRoomSlots } from '../../shared/lockedRooms.ts';
 
@@ -92,17 +92,6 @@ export function ninoLimitError(limit: number) {
     'LIMIT_REACHED_NINO');
 }
 
-function parseHistory(value: unknown): NinoHistoryTurn[] {
-  if (!Array.isArray(value)) return [];
-  return value.slice(-NINO_MAX_HISTORY).flatMap(entry => {
-    if (!entry || typeof entry !== 'object') return [];
-    const { role, text } = entry as Record<string, unknown>;
-    if ((role !== 'user' && role !== 'assistant') || typeof text !== 'string') return [];
-    const trimmed = text.trim().slice(0, 1000);
-    return trimmed ? [{ role, text: trimmed }] : [];
-  });
-}
-
 /** Palpite de ambiente e de item repetido: catálogo primeiro (sem custo), Jev só quando o catálogo não sabe. */
 function makeAssessor(profile: Awaited<ReturnType<typeof loadProfile>>, items: EnxovalItem[]): NinoAssessor {
   return async (name, snapshot) => {
@@ -131,6 +120,8 @@ function makeAssessor(profile: Awaited<ReturnType<typeof loadProfile>>, items: E
   };
 }
 
+const UNAVAILABLE_MESSAGE = 'O Nino está descansando agora. Você pode adicionar pelo botão de sempre.';
+
 function todayInSaoPaulo() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
@@ -149,7 +140,7 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
     const dailyLimit = ninoDailyLimit(plan);
     const used = await usedToday(getPool(), user.id);
     const status: NinoStatus = {
-      available: isNinoConfigured(),
+      available: isNinoConfigured() && !(await isNinoBudgetExhausted(getPool())),
       dailyLimit: plan === 'free' ? dailyLimit : null,
       remainingToday: plan === 'free' ? Math.max(dailyLimit - used, 0) : null
     };
@@ -164,7 +155,6 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
     if (!message) throw new HttpError(400, 'Escreva o que o Nino deve fazer.');
     if (message.length > NINO_MAX_MESSAGE_LENGTH) throw new HttpError(400, `O pedido pode ter no máximo ${NINO_MAX_MESSAGE_LENGTH} caracteres.`);
     const mode: NinoMode = (NINO_MODES as readonly string[]).includes(req.body?.mode) ? req.body.mode : 'box';
-    const history = mode === 'chat' ? parseHistory(req.body?.history) : [];
 
     const pool = getPool();
     const [categories, items] = await Promise.all([
@@ -172,10 +162,15 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
       fetchItems(pool, user.id, enxovalId)
     ]);
     const model = getNinoModel();
-    if (!model) throw new HttpError(503, 'O Nino está descansando agora. Você pode adicionar pelo botão de sempre.', 'NINO_UNAVAILABLE');
+    if (!model) throw new HttpError(503, UNAVAILABLE_MESSAGE, 'NINO_UNAVAILABLE');
 
     const plan = await ownerPlan(pool, enxovalId);
     const dailyLimit = ninoDailyLimit(plan);
+    // Teto global do dia: antes de reservar, para não gastar a cota de ninguém.
+    if (await isNinoBudgetExhausted(pool)) {
+      captureServerEvent(user.id, 'nino_request', { mode, outcome: 'budget', plan });
+      throw new HttpError(503, UNAVAILABLE_MESSAGE, 'NINO_UNAVAILABLE');
+    }
     const used = await reserveRequest(pool, user.id, dailyLimit);
     if (used === null) {
       captureServerEvent(user.id, 'nino_request', { mode, outcome: 'limit', plan });
@@ -183,6 +178,9 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
     }
 
     const profile = await loadProfile(pool, enxovalId);
+    // O histórico é o que o servidor guardou; o que vier no corpo do pedido é ignorado. `fresh` começa outra conversa.
+    const fresh = mode === 'box' || req.body?.fresh === true;
+    const history = mode === 'chat' && !fresh ? await loadNinoHistory(user.id, enxovalId) : [];
     const limits = planLimits(plan);
     const snapshot: NinoSnapshot = {
       categories: categories.map(category => ({ id: category.id, name: category.name })),
@@ -213,14 +211,24 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
         today: todayInSaoPaulo()
       });
     } catch (err) {
+      // Chamadas já pagas entram no teto do dia, mesmo sem resposta para a pessoa.
+      if (err instanceof NinoTurnError && err.usage.calls > 0) {
+        await recordUsage(pool, user.id, err.usage, 0).catch(usageErr =>
+          getLogger().warn({ event: 'nino.usage.failed', err: usageErr }, 'Nino usage write failed.'));
+      }
       await refundRequest(pool, user.id).catch(() => {});
-      getLogger().warn({ event: 'nino.request.failed', err }, 'Nino request failed.');
+      getLogger().warn({ event: 'nino.request.failed', err: err instanceof NinoTurnError ? err.cause : err }, 'Nino request failed.');
       captureServerEvent(user.id, 'nino_request', { mode, outcome: 'error', plan, latency_ms: Date.now() - started });
       throw new HttpError(503, 'O Nino não conseguiu responder agora. Tente de novo em instantes.', 'NINO_UNAVAILABLE');
     }
 
     await recordUsage(pool, user.id, result.usage, result.proposals.length).catch(err =>
       getLogger().warn({ event: 'nino.usage.failed', err }, 'Nino usage write failed.'));
+    await saveNinoHistory(user.id, enxovalId, [
+      ...history,
+      { role: 'user', text: message },
+      { role: 'assistant', text: result.text }
+    ]).catch(err => getLogger().warn({ event: 'nino.history.failed', err }, 'Nino history write failed.'));
     recordMetric('nino_request');
     // Sem texto de pedido nem de resposta: só o necessário para custo, qualidade e conversão.
     captureServerEvent(user.id, 'nino_request', {

@@ -32,6 +32,7 @@ import {
 } from '../../shared/fit.ts';
 import { normalizeProductUrl, ScrapeError, scrapeProduct } from '../services/productScraper.ts';
 import { recallMeasureText } from './measureTextCache.ts';
+import { isNinoBudgetExhausted } from '../nino/budget.ts';
 import { getMeasureModel, isMeasureReaderConfigured, MEASURE_MODEL_ID, readMeasurementsWithModel } from './reader.ts';
 
 export interface FitDependencies {
@@ -437,6 +438,12 @@ export function registerFitRoutes(router: Router, deps: FitDependencies) {
 
     const plan = await ownerPlan(pool, enxovalId);
     const limit = measureReadLimit(plan);
+    // Teto global do dia (a mesma chave do Nino): antes de reservar, para não gastar a cota.
+    if (await isNinoBudgetExhausted(pool)) {
+      captureServerEvent(user.id, 'measure_read', { outcome: 'budget', plan });
+      reply(none('unavailable'));
+      return;
+    }
     const used = await reserveRead(pool, user.id, limit);
     const remaining = (count: number) => (plan === 'free' ? Math.max(limit - count, 0) : null);
     if (used === null) {

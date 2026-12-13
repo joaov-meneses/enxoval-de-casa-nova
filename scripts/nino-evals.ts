@@ -55,7 +55,7 @@ function modelFor(caseId: string): NinoModel {
   }
   const real = getNinoModel();
   if (!real) {
-    console.error('Defina ANTHROPIC_API_KEY (ou use --replay com uma gravação).');
+    console.error('Defina ANTHROPIC_API_KEY, sem NINO_ENABLED=false (ou use --replay com uma gravação).');
     process.exit(2);
   }
   return {
@@ -73,7 +73,7 @@ for (const testCase of selected) {
   try {
     const turn = await runNinoTurn({
       model: modelFor(testCase.id),
-      snapshot: fixtureSnapshot(fixture),
+      snapshot: fixtureSnapshot(fixture, testCase.contexto),
       profile: fixture.perfil as unknown as JevProfile,
       history: [],
       message: testCase.mensagem,

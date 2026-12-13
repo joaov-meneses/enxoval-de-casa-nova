@@ -233,10 +233,30 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
           o seu acesso.
         </p>
         <p>
-          Quando a ajuda do Nino está ativa, enviamos à TypeSafe AI (que opera o modelo
-          Jev) apenas o necessário para a sugestão: o nome do item e dos ambientes, o
-          tipo de moradia, o número de moradores, o estado, o perfil de gasto e o prazo
-          da mudança. Nunca enviamos o seu nome, e-mail ou senha.
+          Para sugerir o ambiente de um item novo e avisar de compras repetidas, o
+          Nino consulta a TypeSafe AI, que opera o modelo Jev. Enviamos só o
+          necessário: o nome do item, os nomes dos itens da lista e dos ambientes,
+          o tipo de moradia, o número de moradores, o estado, o perfil de gasto e o
+          prazo da mudança.
+        </p>
+        <p>
+          Para entender o que você escreve e responder, o Nino usa o modelo Claude,
+          da Anthropic. A cada pedido enviamos a sua mensagem, as falas recentes da
+          conversa e os dados da lista necessários para a resposta: nomes de itens e
+          ambientes, preços, quantidades, a situação de cada item (pesquisando,
+          comprado, recebido ou já tenho) e o perfil da casa (tipo de moradia, número
+          de moradores, estado, perfil de gasto e prazo da mudança). Isso serve só
+          para o Nino entender o pedido e propor mudanças, que você confirma antes de
+          qualquer gravação. Quando você pede a leitura das medidas de um produto
+          pelo link, enviamos à Anthropic também o nome do produto e um trecho do
+          texto da página da loja. Nunca enviamos o seu nome, e-mail ou senha do
+          cadastro. A Anthropic opera fora do Brasil.
+        </p>
+        <p>
+          As falas recentes da conversa com o Nino ficam no nosso servidor por até
+          30 minutos depois da última mensagem, só para ele lembrar do que foi dito,
+          e depois são apagadas. Não guardamos o texto das conversas no banco de
+          dados.
         </p>
         <p>
           Para sugerir mais rápido e sem repetir consultas, mantemos um catálogo
@@ -255,8 +275,9 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
         Os endereços IP e a identificação do navegador de cadastros e logins
         são mantidos por até seis meses e removidos depois desse prazo. O IP de
         tentativas de login que falharam é removido em um dia, e o de bloqueios
-        encerrados, seis meses depois do fim. Os aparelhos ligados à conta são
-        mantidos enquanto ela existir. Os dados da conta e as listas são mantidos
+        encerrados, seis meses depois do fim. As falas recentes da conversa com o
+        Nino ficam guardadas por até 30 minutos depois da última mensagem. Os
+        aparelhos ligados à conta são mantidos enquanto ela existir. Os dados da conta e as listas são mantidos
         enquanto a conta existir. Se ela for desativada, as listas são preservadas
         até que você peça a exclusão dos dados. Os registros técnicos do
         servidor enviados ao PostHog são apagados automaticamente após 14 dias.
