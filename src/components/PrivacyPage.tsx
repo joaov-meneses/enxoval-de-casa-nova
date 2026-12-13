@@ -234,10 +234,12 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
         </p>
         <p>
           Para sugerir o ambiente de um item novo e avisar de compras repetidas, o
-          Nino consulta a TypeSafe AI, que opera o modelo Jev. Enviamos só o
-          necessário: o nome do item, os nomes dos itens da lista e dos ambientes,
-          o tipo de moradia, o número de moradores, o estado, o perfil de gasto e o
-          prazo da mudança.
+          Nino consulta a TypeSafe AI, que opera o modelo Jev. Enviamos o nome do
+          item, os nomes dos itens da lista e dos ambientes, o tipo de moradia, o
+          número de moradores, a situação da casa (por exemplo, casal ou solo), o
+          clima da sua região, o perfil de gasto, o prazo da mudança e as
+          preferências que você marcou no início: preocupações, objetivos no app,
+          itens que já tem e o tipo de lista.
         </p>
         <p>
           Para entender o que você escreve e responder, o Nino usa o modelo Claude,

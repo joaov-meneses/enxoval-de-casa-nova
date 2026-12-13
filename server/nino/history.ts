@@ -20,6 +20,9 @@ function purgeExpired(now: number) {
   for (const [key, entry] of memory) if (entry.expires <= now) memory.delete(key);
 }
 
+// Apaga da memória o que venceu mesmo sem ninguém usar o Nino.
+setInterval(() => purgeExpired(Date.now()), 60_000).unref();
+
 function cleanTurns(value: unknown): NinoHistoryTurn[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((entry): NinoHistoryTurn[] => {

@@ -26,8 +26,10 @@ export const MAX_MODEL_CALLS = 4;
 export const MAX_PROPOSALS = 5;
 const MAX_TOKENS = 1024;
 
-// Preço por milhão de tokens, em dólares (prompts até 100 mil tokens). Modelo fora da tabela conta como Haiku 5.5.
-const PRICES: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
+// Preço por milhão de tokens, em dólares (prompts até 100 mil tokens).
+// Modelo fora da tabela (NINO_MODEL ou MEASURE_MODEL) conta caro de propósito, para o teto diário não deixar passar gasto.
+export const UNKNOWN_MODEL_PRICE = { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 };
+export const PRICES: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
   'claude-haiku-5-5': { input: 0.10, output: 0.50, cacheRead: 0.01, cacheWrite: 0.125 }
 };
 
@@ -78,7 +80,7 @@ export function emptyUsage(): NinoUsage {
 }
 
 function addUsage(total: NinoUsage, usage: Anthropic.Usage, model: string) {
-  const price = PRICES[model] ?? PRICES['claude-haiku-5-5'];
+  const price = PRICES[model] ?? UNKNOWN_MODEL_PRICE;
   const input = usage.input_tokens ?? 0;
   const output = usage.output_tokens ?? 0;
   const cacheRead = usage.cache_read_input_tokens ?? 0;

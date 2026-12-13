@@ -224,11 +224,14 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
 
     await recordUsage(pool, user.id, result.usage, result.proposals.length).catch(err =>
       getLogger().warn({ event: 'nino.usage.failed', err }, 'Nino usage write failed.'));
-    await saveNinoHistory(user.id, enxovalId, [
-      ...history,
-      { role: 'user', text: message },
-      { role: 'assistant', text: result.text }
-    ]).catch(err => getLogger().warn({ event: 'nino.history.failed', err }, 'Nino history write failed.'));
+    // Só a conversa precisa de memória: o pedido rápido não guarda texto.
+    if (mode === 'chat') {
+      await saveNinoHistory(user.id, enxovalId, [
+        ...history,
+        { role: 'user', text: message },
+        { role: 'assistant', text: result.text }
+      ]).catch(err => getLogger().warn({ event: 'nino.history.failed', err }, 'Nino history write failed.'));
+    }
     recordMetric('nino_request');
     // Sem texto de pedido nem de resposta: só o necessário para custo, qualidade e conversão.
     captureServerEvent(user.id, 'nino_request', {

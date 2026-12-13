@@ -3,7 +3,7 @@
 // por um falso com setNinoModelForTests. O texto da página é dado não confiável: vai delimitado, curto e sem poder de
 // mudar as regras; a resposta só vale pela ferramenta de esquema estrito, e cada número precisa aparecer no trecho.
 import type Anthropic from '@anthropic-ai/sdk';
-import { getNinoModel, isNinoConfigured, type NinoModel } from '../nino/agent.ts';
+import { getNinoModel, isNinoConfigured, PRICES, UNKNOWN_MODEL_PRICE, type NinoModel } from '../nino/agent.ts';
 import { MAX_CM, MIN_CM, hasAnyDimension, parseDecimal, roundCm, type Dimensions } from '../../shared/fit.ts';
 import { MEASURE_TEXT_LIMIT } from './extract.ts';
 
@@ -11,7 +11,6 @@ export const MEASURE_MODEL_ID = process.env.MEASURE_MODEL?.trim() || 'claude-hai
 const MAX_TOKENS = 1024;
 
 // Preço por milhão de tokens, em dólares (prompts até 100 mil tokens). O mesmo do Nino.
-const PRICE = { input: 0.10, output: 0.50, cacheRead: 0.01, cacheWrite: 0.125 };
 
 export function isMeasureReaderConfigured() {
   return isNinoConfigured();
@@ -109,13 +108,14 @@ export async function readMeasurementsWithModel(model: NinoModel, excerpt: strin
       content: `${name ? `Produto: ${name}\n` : ''}<pagina>\n${text}\n</pagina>\nRegistre as medidas do produto.`,
     }],
   });
+  const price = PRICES[MEASURE_MODEL_ID] ?? UNKNOWN_MODEL_PRICE;
   const usage: MeasureUsage = {
     inputTokens: response.usage.input_tokens ?? 0,
     outputTokens: response.usage.output_tokens ?? 0,
-    costMicros: (response.usage.input_tokens ?? 0) * PRICE.input
-      + (response.usage.output_tokens ?? 0) * PRICE.output
-      + (response.usage.cache_read_input_tokens ?? 0) * PRICE.cacheRead
-      + (response.usage.cache_creation_input_tokens ?? 0) * PRICE.cacheWrite,
+    costMicros: (response.usage.input_tokens ?? 0) * price.input
+      + (response.usage.output_tokens ?? 0) * price.output
+      + (response.usage.cache_read_input_tokens ?? 0) * price.cacheRead
+      + (response.usage.cache_creation_input_tokens ?? 0) * price.cacheWrite,
   };
   if (response.stop_reason === 'refusal') return { dimensions: null, sourceText: null, usage };
   const call = response.content.find((block): block is Anthropic.ToolUseBlock => block.type === 'tool_use' && block.name === MEASURE_TOOL.name);
