@@ -110,6 +110,37 @@ test("recarregar e abrir link direto preservam a tela", async ({ page }) => {
   await expect(page.getByText("Toalhas de banho")).toHaveCount(0);
 });
 
+test("subtelas do planejamento: link direto, recarregar, voltar do aparelho e botão Voltar", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/app/home/plano/dinheiro/etapas");
+  const title = page.locator(".pp .plan-title");
+  await expect(title).toHaveText("Etapas até a casa pronta");
+  await page.reload();
+  await expect(title).toHaveText("Etapas até a casa pronta");
+  await expect(page).toHaveURL(/\/plano\/dinheiro\/etapas$/);
+
+  // Sem histórico do Planejamento, o botão sobe para a tela de cima.
+  await page.getByRole("button", { name: "Voltar para Dinheiro" }).click();
+  await expect(page).toHaveURL(/\/plano\/dinheiro$/);
+  await expect(title).toHaveText("Dinheiro");
+  await expect(title).toBeFocused();
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+
+  await page.getByRole("button", { name: /^Etapas até a casa pronta/ }).click();
+  await expect(page).toHaveURL(/\/plano\/dinheiro\/etapas$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/plano\/dinheiro$/);
+  await page.getByRole("button", { name: "Voltar para Planejamento" }).click();
+  await expect(page).toHaveURL(/\/plano$/);
+
+  await page.getByRole("button", { name: /^Dinheiro/ }).click();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/plano$/);
+  await page.getByRole("button", { name: /^Ambientes e medidas/ }).click();
+  await sidebar(page).getByRole("button", { name: /Planejamento/ }).click();
+  await expect(page).toHaveURL(/\/plano$/);
+});
+
 test("ambiente ou caminho inexistente cai na tela inicial sem erro", async ({
   page,
 }) => {

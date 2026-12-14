@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { CalendarDays, ChevronLeft, ChevronRight } from './icons';
+import { popoverCollisionPadding } from './popoverCollision';
 import './datePicker.css';
 
 const WEEKDAYS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
@@ -14,9 +15,12 @@ const addMonths = (date: Date, months: number) => {
 const startOfToday = () => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), now.getDate()); };
 
 /** Campo de data com calendário próprio: o seletor nativo do navegador não aceita o estilo do Casa Mia. */
-export function DatePicker({ value, onChange, placeholder = 'Escolher uma data', disablePast = false }: {
+export function DatePicker({ value, onChange, placeholder = 'Escolher uma data', disablePast = false, id, disabled = false, ariaLabelledBy, ariaDescribedBy, triggerClassName = '' }: {
   value: string | null; onChange: (value: string | null) => void; placeholder?: string; disablePast?: boolean;
+  id?: string; disabled?: boolean; ariaLabelledBy?: string; ariaDescribedBy?: string; triggerClassName?: string;
 }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [collision, setCollision] = useState(() => popoverCollisionPadding(null));
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(() => value ? fromIso(value) : startOfToday());
   const [month, setMonth] = useState(() => new Date(focused.getFullYear(), focused.getMonth(), 1));
@@ -33,6 +37,7 @@ export function DatePicker({ value, onChange, placeholder = 'Escolher uma data',
 
   function openChange(next: boolean) {
     if (next) {
+      setCollision(popoverCollisionPadding(trigger.current));
       const start = selected ?? today;
       setFocused(start); setMonth(new Date(start.getFullYear(), start.getMonth(), 1));
       moveFocus.current = true;
@@ -67,12 +72,13 @@ export function DatePicker({ value, onChange, placeholder = 'Escolher uma data',
 
   return <Popover open={open} onOpenChange={openChange}>
     <PopoverTrigger asChild>
-      <button type="button" className="date-picker-trigger" data-empty={!value || undefined}>
+      <button type="button" ref={trigger} id={id} disabled={disabled} aria-labelledby={ariaLabelledBy} aria-describedby={ariaDescribedBy}
+        className={`date-picker-trigger ${triggerClassName}`.trim()} data-empty={!value || undefined}>
         <CalendarDays size={18} aria-hidden="true" />
         <span>{selected ? selected.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : placeholder}</span>
       </button>
     </PopoverTrigger>
-    <PopoverContent className="date-picker-pop" align="start" sideOffset={8} onOpenAutoFocus={event => { event.preventDefault(); grid.current?.querySelector<HTMLButtonElement>(`[data-day="${toIso(focused)}"]`)?.focus(); }}>
+    <PopoverContent className="date-picker-pop" align="start" sideOffset={8} avoidCollisions collisionPadding={collision} onOpenAutoFocus={event => { event.preventDefault(); grid.current?.querySelector<HTMLButtonElement>(`[data-day="${toIso(focused)}"]`)?.focus(); }}>
       <div className="date-picker-head">
         <button type="button" onClick={() => setMonth(addMonths(month, -1))} aria-label="Mês anterior"><ChevronLeft size={18} /></button>
         <strong aria-live="polite">{monthLabel}</strong>

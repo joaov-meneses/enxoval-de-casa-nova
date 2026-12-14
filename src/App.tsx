@@ -86,6 +86,9 @@ export default function App() {
     handleRefresh,
     activeEnxoval,
     workspaceView,
+    planScreen,
+    navigatePlan,
+    planBack,
     sidebarWidth,
     isWorkspaceMenuOpen,
     setWorkspaceView,
@@ -361,7 +364,7 @@ export default function App() {
                   size="brand"
                   className={workspaceView === "plan" ? "active" : ""}
                   aria-current={workspaceView === "plan" ? "page" : undefined}
-                  onClick={() => setWorkspaceView("plan")}
+                  onClick={() => navigatePlan({ name: "home" })}
                   disabled={!hasEnxoval}
                 >
                   <CalendarClock size={18} /> Planejamento
@@ -850,6 +853,15 @@ export default function App() {
                     onAddItem={(name, categoryId, categoryName) =>
                       addItem(name, categoryId, categoryName)
                     }
+                    screen={planScreen}
+                    onNavigate={navigatePlan}
+                    onBack={planBack}
+                    onOpenCondo={() => {
+                      setWorkspaceView("condo");
+                      window.scrollTo({ top: 0 });
+                    }}
+                    onAddRoom={openCreateCategory}
+                    showToast={showToast}
                   />
                 )}
                 {hasEnxoval && workspaceView === "store" && (
@@ -935,7 +947,7 @@ export default function App() {
                 className={workspaceView === "plan" ? "active" : ""}
                 aria-current={workspaceView === "plan" ? "page" : undefined}
                 onClick={() => {
-                  setWorkspaceView("plan");
+                  navigatePlan({ name: "home" });
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
                 disabled={!hasEnxoval}

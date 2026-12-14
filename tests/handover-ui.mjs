@@ -1,5 +1,6 @@
-// "Até a chave" no celular e no tablet: informar a previsão, ver o plano mês a mês, marcar uma etapa e desfazer,
-// mudar o mês e criar uma etapa própria, sem rolagem lateral nem nada fixo cobrindo o conteúdo.
+// Jornada do próximo passo até a chave, no celular e no tablet: informar a previsão pelo fluxo guiado, marcar o
+// próximo passo e desfazer, ver tudo até a chave, mudar o mês, criar uma etapa própria e esconder, sem rolagem
+// lateral nem nada fixo novo cobrindo o conteúdo.
 // Precisa do app rodando (npm run dev) e de um navegador do Playwright instalado (npx playwright install chromium).
 // Rodar: HANDOVER_UI_URL=http://localhost:3000 node tests/handover-ui.mjs
 import assert from 'node:assert/strict';
@@ -18,27 +19,27 @@ const monthAhead = (count) => {
 const KEYS = monthAhead(5);
 const CATALOG_KEYS = ['cronograma', 'medir', 'orcar', 'instaladores', 'agendar-vistoria', 'vistoria', 'luz', 'gas', 'instalacoes', 'limpeza', 'mudanca'];
 
-/** Nada sai da largura da tela; botões e campos da seção cabem inteiros e têm pelo menos 44 px de altura. */
+/** Nada sai da largura da tela; botões e campos do planejamento cabem inteiros e têm pelo menos 44 px de altura. */
 async function assertFits(page, label) {
   const report = await page.evaluate(() => {
     const width = innerWidth;
     const outside = [];
     const small = [];
-    for (const element of document.querySelectorAll('.hv button, .hv input, [role=dialog] button, [role=dialog] input')) {
+    for (const element of document.querySelectorAll('.pp button, .pp input, [role=dialog] button, [role=dialog] input')) {
       const box = element.getBoundingClientRect();
       if (box.width === 0 || box.height === 0) continue;
       if (box.left < -1 || box.right > width + 1) outside.push(`${element.tagName}.${element.className} ${Math.round(box.left)}..${Math.round(box.right)}`);
-      if (box.height < 43.5 && element.type !== 'checkbox') small.push(`${element.tagName} "${element.textContent?.trim().slice(0, 30)}" ${Math.round(box.height)}px`);
+      if (box.height < 43.5 && !['checkbox', 'radio'].includes(element.getAttribute('role') ?? element.type)) small.push(`${element.tagName} "${element.textContent?.trim().slice(0, 30)}" ${Math.round(box.height)}px`);
     }
     // Nada fixo novo: só a barra inferior e o botão de adicionar que o app já tem.
-    const fixed = [...document.querySelectorAll('.hv *')].filter((element) => ['fixed', 'sticky'].includes(getComputedStyle(element).position));
-    const inputs = [...document.querySelectorAll('[role=dialog] input:not([type=checkbox])')].map((input) => parseFloat(getComputedStyle(input).fontSize));
+    const fixed = [...document.querySelectorAll('.pp *')].filter((element) => ['fixed', 'sticky'].includes(getComputedStyle(element).position));
+    const inputs = [...document.querySelectorAll('.pp input:not([type=checkbox]), [role=dialog] input:not([type=checkbox])')].map((input) => parseFloat(getComputedStyle(input).fontSize));
     return { scroll: document.documentElement.scrollWidth <= width, outside, small, fixed: fixed.length, inputs };
   });
   assert.equal(report.scroll, true, `${label}: a página não rola para o lado`);
   assert.deepEqual(report.outside, [], `${label}: nada fica fora da tela`);
   assert.deepEqual(report.small, [], `${label}: alvos de toque com 44 px`);
-  assert.equal(report.fixed, 0, `${label}: a seção não cria nada fixo`);
+  assert.equal(report.fixed, 0, `${label}: o planejamento não cria nada fixo`);
   assert.ok(report.inputs.every((size) => size >= 16), `${label}: campos com 16 px (o iPhone não dá zoom)`);
 }
 
@@ -100,41 +101,45 @@ try {
     });
 
     await page.goto(`${base}/app/plano`);
-    const section = page.locator('section.hv');
-    await section.waitFor();
-    await section.getByRole('heading', { name: 'Até a chave', level: 2 }).waitFor();
+    const screen = page.locator('.pp');
+    const title = page.locator('.pp .plan-title');
+    await screen.getByRole('heading', { name: 'Quando chegam as chaves?' }).waitFor();
     await assertFits(page, `${width}px sem previsão`);
 
-    // 1. Uma ação principal no cartão de abertura: informar a previsão.
-    await section.getByRole('button', { name: 'Informar a previsão das chaves' }).click();
-    const dateDialog = page.getByRole('dialog', { name: 'Previsão das chaves' });
-    await dateDialog.waitFor();
-    await assertFits(page, `${width}px diálogo da previsão`);
-    await dateDialog.getByLabel('Mês').click();
+    // 1. Uma ação principal no cartão de abertura: informar a previsão. Com estado respondido, o fluxo tem um passo só.
+    await screen.getByRole('button', { name: 'Informar a previsão' }).click();
+    await screen.getByRole('button', { name: 'Ver meu plano' }).waitFor();
+    assert.match(page.url(), /\/plano\/previsao$/);
+    await assertFits(page, `${width}px fluxo guiado`);
+    await screen.getByRole('combobox', { name: 'Mês' }).click();
     await page.getByRole('option').nth(Number(KEYS.month) - 1).click();
-    await dateDialog.getByLabel('Ano').click();
+    await screen.getByRole('combobox', { name: 'Ano' }).click();
     await page.getByRole('option', { name: KEYS.year, exact: true }).click();
-    await dateDialog.getByRole('button', { name: 'Salvar previsão' }).click();
-    await dateDialog.waitFor({ state: 'hidden' });
+    await screen.getByRole('button', { name: 'Ver meu plano' }).click();
+    await screen.getByRole('heading', { name: 'Seu próximo passo' }).waitFor();
     assert.deepEqual(writes.at(-1), ['PUT', { keysExpectedOn: `${KEYS.year}-${KEYS.month}-15`, offPlan: true }]);
+    assert.equal(await title.textContent(), 'Faltam 5 meses para a chave');
+    await assertFits(page, `${width}px início com o próximo passo`);
 
-    // 2. Linha do tempo: mês atual destacado, mês da chave marcado.
-    await section.getByRole('heading', { name: /Faltam 5 meses para a chave/ }).waitFor();
-    await section.locator('.hv-month.is-current').waitFor();
-    await section.locator('.hv-tag.is-keys').first().waitFor();
-    await assertFits(page, `${width}px com a linha do tempo`);
-
-    // 3. Marcar uma etapa como feita e desfazer.
-    const firstStep = section.locator('.hv-step').first();
-    await firstStep.getByRole('button', { name: 'Marcar como feita' }).click();
-    await firstStep.getByRole('button', { name: 'Desfazer' }).waitFor();
-    await assertFits(page, `${width}px etapa feita`);
-    await firstStep.getByRole('button', { name: 'Desfazer' }).click();
-    await firstStep.getByRole('button', { name: 'Marcar como feita' }).waitFor();
+    // 2. Marcar o próximo passo como feito e desfazer pelo aviso.
+    const next = screen.locator('.plan-card.is-next .plan-step-title');
+    const first = await next.textContent();
+    await screen.getByRole('button', { name: 'Marcar como feita' }).click();
+    await page.getByRole('button', { name: 'Desfazer' }).click();
+    await screen.locator('.plan-card.is-next .plan-step-title', { hasText: first }).waitFor();
     assert.deepEqual(writes.slice(-2).map((write) => write[2]), [{ done: true }, { done: false }]);
 
-    // 4. Mudar o mês de uma etapa.
-    await firstStep.getByRole('button', { name: 'Mudar o mês' }).click();
+    // 3. Linha do tempo: mês atual destacado, mês da chave marcado.
+    await screen.getByRole('button', { name: 'Ver tudo até a chave' }).click();
+    await screen.locator('.hv-month.is-current').waitFor();
+    await screen.locator('.hv-tag.is-keys').first().waitFor();
+    await assertFits(page, `${width}px tudo até a chave`);
+
+    // 4. Detalhe da etapa e mudança de mês.
+    await screen.locator('.hv-step-open').first().click();
+    await screen.getByRole('button', { name: 'Mudar o mês' }).waitFor();
+    await assertFits(page, `${width}px detalhe da etapa`);
+    await screen.getByRole('button', { name: 'Mudar o mês' }).click();
     const moveDialog = page.getByRole('dialog', { name: 'Mudar o mês da etapa' });
     await moveDialog.waitFor();
     await assertFits(page, `${width}px mudar o mês`);
@@ -144,26 +149,30 @@ try {
     await moveDialog.waitFor({ state: 'hidden' });
     assert.equal(writes.at(-1)[0], 'PATCH');
     assert.match(writes.at(-1)[2].month, /^\d{4}-\d{2}$/);
+    await screen.getByRole('button', { name: /^Voltar para/ }).click();
+    await title.filter({ hasText: 'Tudo até a chave' }).waitFor();
 
     // 5. Etapa própria com título longo: quebra a linha, sem rolagem lateral.
-    await section.getByRole('button', { name: 'Adicionar etapa' }).first().click();
+    await screen.getByRole('button', { name: 'Adicionar etapa' }).click();
     const addDialog = page.getByRole('dialog', { name: 'Nova etapa' });
     await addDialog.waitFor();
     await addDialog.getByLabel('O que precisa ser feito').fill('Pedir orçamento de cortinas blackout para todos os quartos');
     await assertFits(page, `${width}px nova etapa`);
     await addDialog.getByRole('button', { name: 'Adicionar etapa' }).click();
     await addDialog.waitFor({ state: 'hidden' });
-    await section.getByText('Pedir orçamento de cortinas blackout para todos os quartos').waitFor();
+    await screen.getByText('Pedir orçamento de cortinas blackout para todos os quartos').waitFor();
     await assertFits(page, `${width}px com etapa própria`);
 
-    // 6. Esconder e desfazer.
-    const hideTarget = section.locator('.hv-step').first();
-    await hideTarget.getByRole('button', { name: 'Esconder' }).click();
-    await section.getByRole('button', { name: 'Desfazer' }).first().click();
+    // 6. Esconder pelo detalhe e desfazer pelo aviso.
+    await screen.locator('.hv-step-open').first().click();
+    await screen.getByRole('button', { name: 'Esconder esta etapa' }).click();
+    await page.getByRole('button', { name: 'Desfazer' }).click();
+    await title.filter({ hasText: 'Tudo até a chave' }).waitFor();
+    await screen.locator('.hv-step').first().waitFor();
     assert.deepEqual(writes.slice(-2).map((write) => write[2]), [{ hidden: true }, { hidden: false }]);
     await assertFits(page, `${width}px depois de esconder e desfazer`);
 
-    console.log(`PASS: Até a chave cabe na tela e funciona em ${width}px.`);
+    console.log(`PASS: a jornada até a chave cabe na tela e funciona em ${width}px.`);
     await page.close();
   }
 } finally {

@@ -9,6 +9,8 @@ import {
 appRoutePath,
 isAppPath,
 parseAppRoute,
+planParent,
+type PlanScreen,
 type AppRoute,
 type WorkspaceView,
 } from "../appRoute";
@@ -218,6 +220,7 @@ const EYEBROW_STYLE: React.CSSProperties = {
   transform: "translateY(calc(var(--header-progress, 0) * -4px))",
 };
 const SIDEBAR_ROW_CHROME = 228;
+const PLAN_HOME: PlanScreen = { name: "home" };
 
 export function useWorkspace() {
   // The URL selects the workspace as well as its screen; storage is only a legacy fallback.
@@ -231,6 +234,8 @@ export function useWorkspace() {
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>(
     initialRoute.view,
   );
+  // Subtela do Planejamento (subcaminho de /plano), em paralelo com a view.
+  const [planScreen, setPlanScreen] = useState<PlanScreen>(initialRoute.plan ?? PLAN_HOME);
   // Ambiente da URL só pode ser aplicado quando o primeiro carregamento trouxer os ambientes.
   const workspaceRequestRef = useRef(0);
   const historyNavigationRef = useRef(false);
@@ -390,6 +395,7 @@ export function useWorkspace() {
     setRoomLimit(workspace.roomSlots?.limit ?? null);
     setItems(workspace.items);
     setActiveCategoryId("");
+    setPlanScreen(PLAN_HOME);
   };
 
   const applyBootstrap = (
@@ -415,6 +421,7 @@ export function useWorkspace() {
     const routeCategoryId =
       !route.enxovalId || route.enxovalId === selected ? route.categoryId : "";
     setWorkspaceView(route.view);
+    setPlanScreen(route.plan ?? PLAN_HOME);
     setActiveCategoryId(
       data.categories.some((category) => category.id === routeCategoryId)
         ? routeCategoryId
@@ -588,6 +595,7 @@ export function useWorkspace() {
       view: workspaceView,
       categoryId: activeCategoryId,
       enxovalId: selectedEnxovalId,
+      plan: planScreen,
     });
     const isFirstSync = syncedRoutePathRef.current === null;
     syncedRoutePathRef.current = path;
@@ -608,7 +616,34 @@ export function useWorkspace() {
     user,
     workspaceView,
     selectedEnxovalId,
+    planScreen,
   ]);
+
+  // Fora do Planejamento, a próxima entrada começa pelo início.
+  useEffect(() => {
+    if (workspaceView !== "plan") setPlanScreen(PLAN_HOME);
+  }, [workspaceView]);
+
+  /** Abre uma subtela do Planejamento, criando (ou substituindo) a entrada do histórico. */
+  const navigatePlan = useCallback(
+    (screen: PlanScreen, options: { replace?: boolean } = {}) => {
+      const path = appRoutePath({ view: "plan", categoryId: "", enxovalId: selectedEnxovalId, plan: screen });
+      if (window.location.pathname !== path) {
+        if (options.replace) window.history.replaceState(null, "", path);
+        // A marca diz que há uma tela do Planejamento atrás, para o "Voltar" usar o histórico.
+        else window.history.pushState(workspaceView === "plan" ? { casamiaPlanBack: true } : null, "", path);
+      }
+      syncedRoutePathRef.current = path;
+      setWorkspaceView("plan");
+      setPlanScreen(screen);
+    },
+    [selectedEnxovalId, workspaceView],
+  );
+  /** "‹ Voltar": volta no histórico; em link direto ou recarregado, troca a entrada pela tela mãe. */
+  const planBack = useCallback(() => {
+    if (window.history.state?.casamiaPlanBack) window.history.back();
+    else navigatePlan(planParent(planScreen), { replace: true });
+  }, [navigatePlan, planScreen]);
 
   // URL -> tela, ao voltar/avançar no navegador.
   useEffect(() => {
@@ -618,6 +653,7 @@ export function useWorkspace() {
           view: workspaceView,
           categoryId: activeCategoryId,
           enxovalId: selectedEnxovalId,
+          plan: planScreen,
         });
         window.history.replaceState(window.history.state, "", activePath);
         return;
@@ -665,6 +701,7 @@ export function useWorkspace() {
             enxovalId: selectedEnxovalId,
             view: workspaceView,
             categoryId: activeCategoryId,
+            plan: planScreen,
           });
           window.history.replaceState(window.history.state, "", path);
         } finally {
@@ -686,17 +723,19 @@ export function useWorkspace() {
         view: route.view,
         categoryId,
         enxovalId: selectedEnxovalId,
+        plan: route.plan,
       });
       // Ambiente excluído desde então: corrige a URL sem criar outra entrada.
       if (path !== window.location.pathname)
         window.history.replaceState(window.history.state, "", path);
       syncedRoutePathRef.current = path;
       setWorkspaceView(route.view);
+      setPlanScreen(route.plan ?? PLAN_HOME);
       setActiveCategoryId(categoryId);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [categories, selectedEnxovalId, user, workspaceView, activeCategoryId]);
+  }, [categories, selectedEnxovalId, user, workspaceView, activeCategoryId, planScreen]);
 
   const needsOnboarding = Boolean(
     user &&
@@ -2738,6 +2777,9 @@ export function useWorkspace() {
     sidebarWidth,
     isWorkspaceMenuOpen,
     setWorkspaceView,
+    planScreen,
+    navigatePlan,
+    planBack,
     isAllEnvironments,
     showAllItems,
     items,

@@ -1,21 +1,20 @@
+import { decodeRouteId as decodeId, parsePlanSegments, planSegments, planTemplate, type PlanScreen } from "./planRoute";
+
+export * from "./planRoute";
+
 /** Routes identify both the workspace and its screen. Legacy URLs remain valid. */
 export type WorkspaceView = "list" | "overview" | "plan" | "store" | "housewarming" | "condo";
 export type AppRoute = {
   view: WorkspaceView;
   categoryId: string;
   enxovalId?: string;
+  /** Subtela do Planejamento; ausente no início. */
+  plan?: PlanScreen;
 };
 
 export const APP_ROUTE_PATTERN = /^\/app(?:\/|$)/;
 export const isAppPath = (pathname: string) => APP_ROUTE_PATTERN.test(pathname);
 const home = (): AppRoute => ({ view: "list", categoryId: "" });
-
-function decodeId(segment: string) {
-  const id = decodeURIComponent(segment);
-  if (!id || /[/\\\u0000-\u001f\u007f]/.test(id) || id === "." || id === "..")
-    throw new Error("Invalid route ID");
-  return id;
-}
 
 export function parseAppRoute(pathname: string): AppRoute | null {
   if (!isAppPath(pathname)) return null;
@@ -28,7 +27,13 @@ export function parseAppRoute(pathname: string): AppRoute | null {
     const [section, id] = segments;
     let route = home();
     if (section === "meu-lar" && segments.length === 1) route.view = "overview";
-    else if (section === "plano" && segments.length === 1) route.view = "plan";
+    else if (section === "plano") {
+      const plan = parsePlanSegments(segments.slice(1));
+      if (plan) {
+        route.view = "plan";
+        if (plan.name !== "home") route.plan = plan;
+      }
+    }
     else if (section === "cha" && segments.length === 1) route.view = "housewarming";
     // Meu condomínio: não depende do enxoval, mas mora dentro do app (mesma navegação e sessão).
     else if (section === "condominio" && segments.length === 1) route.view = "condo";
@@ -45,10 +50,10 @@ export function parseAppRoute(pathname: string): AppRoute | null {
   }
 }
 
-export function appRoutePath({ view, categoryId, enxovalId }: AppRoute) {
+export function appRoutePath({ view, categoryId, enxovalId, plan }: AppRoute) {
   const base = enxovalId ? `/app/${encodeURIComponent(enxovalId)}` : "/app";
   if (view === "overview") return `${base}/meu-lar`;
-  if (view === "plan") return `${base}/plano`;
+  if (view === "plan") return [base, "plano", ...(plan ? planSegments(plan) : [])].join("/");
   if (view === "housewarming") return `${base}/cha`;
   if (view === "condo") return `${base}/condominio`;
   if (view === "store") return categoryId ? `${base}/loja/${encodeURIComponent(categoryId)}` : `${base}/loja`;
@@ -61,7 +66,7 @@ export function appRouteTemplate(pathname: string) {
   if (!route) return null;
   const base = route.enxovalId ? "/app/:enxoval" : "/app";
   if (route.view === "overview") return `${base}/meu-lar`;
-  if (route.view === "plan") return `${base}/plano`;
+  if (route.view === "plan") return route.plan ? `${base}/plano/${planTemplate(route.plan)}` : `${base}/plano`;
   if (route.view === "housewarming") return `${base}/cha`;
   if (route.view === "condo") return `${base}/condominio`;
   if (route.view === "store") return route.categoryId ? `${base}/loja/:ambiente` : `${base}/loja`;

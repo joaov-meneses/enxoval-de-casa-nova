@@ -290,3 +290,70 @@ export function stepMonthOptions(timeline: Pick<HandoverTimeline, "currentMonth"
   for (const month of extra) if (month && !months.includes(month)) months.push(month);
   return months.sort();
 }
+
+/* ------------------------------------------------------------- textos e próximo passo */
+
+const MONTH_NAMES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const SHORT_MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+
+/** "Junho de 2027". */
+export function longMonth(month: string) {
+  const [year, value] = month.split("-").map(Number);
+  const name = MONTH_NAMES[value - 1];
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} de ${year}`;
+}
+/** "jun/2027". */
+export function shortMonth(month: string) {
+  const [year, value] = month.split("-").map(Number);
+  return `${SHORT_MONTHS[value - 1]}/${year}`;
+}
+
+/** Primeira etapa aberta, na ordem da linha do tempo: as atrasadas primeiro, depois o mês atual e os seguintes. */
+export function nextOpenStep(timeline: Pick<HandoverTimeline, "segments">): TimelineStep | null {
+  for (const segment of timeline.segments) {
+    const steps = segment.kind === "behind" ? segment.steps : segment.kind === "month" ? segment.month.steps : [];
+    const open = steps.find((step) => !step.done);
+    if (open) return open;
+  }
+  return null;
+}
+
+const wholeReais = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+/** Título, previsão e resumo do mês do início do Planejamento. */
+export function handoverHeadline(timeline: HandoverTimeline, offPlan: boolean | null) {
+  const { anchors, monthsToKeys } = timeline;
+  if (!anchors.keysMonth) return { title: "Seu plano", forecast: "", monthLine: "" };
+
+  const current = timeline.segments.find((segment) => segment.kind === "month" && segment.month.isCurrent);
+  const month = current?.kind === "month" ? current.month : null;
+  const parts = month
+    ? [
+        month.openSteps > 0 ? plural(month.openSteps, "etapa", "etapas") : null,
+        month.items.length > 0 ? `${wholeReais.format(month.itemsCents / 100)} em compras` : null,
+      ].filter(Boolean)
+    : [];
+  const behind = timeline.behindCount > 0
+    ? ` ${plural(timeline.behindCount, "etapa de meses anteriores ainda está", "etapas de meses anteriores ainda estão")} na fila.`
+    : "";
+  const monthLine = (parts.length > 0 ? `Este mês: ${parts.join(" e ")}.` : "Nada marcado para este mês.") + behind;
+
+  if (anchors.keysSource === "move") {
+    return {
+      title: "Até a mudança",
+      forecast: `Por enquanto usamos a data da mudança, ${shortMonth(anchors.moveMonth!)}, como referência.`,
+      monthLine,
+    };
+  }
+  const months = monthsToKeys ?? 0;
+  const title =
+    months > 1 ? `Faltam ${months} meses para a chave`
+    : months === 1 ? "Falta 1 mês para a chave"
+    : months === 0 ? "As chaves chegam este mês"
+    : anchors.moveMonth && anchors.moveMonth >= timeline.currentMonth ? "Chaves na mão, agora é a mudança"
+    : "Chaves na mão";
+  const when = longMonth(anchors.keysMonth).toLowerCase();
+  const forecast = `${months < 0 ? "Chaves desde" : "Previsão:"} ${when}${offPlan ? ", compra na planta" : ""}`;
+  return { title, forecast, monthLine };
+}

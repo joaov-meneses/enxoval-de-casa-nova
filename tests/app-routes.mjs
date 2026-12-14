@@ -63,3 +63,29 @@ test('Meu condomínio tem rota própria, com ou sem enxoval, sem identificador n
   assert.equal(checkoutReturnPath('/app/condominio'), '/app/condominio');
   assert.equal(checkoutReturnPath('/app/condominio?codigo=ABCDEF23'), '/app');
 });
+
+test('subtelas do Planejamento: ida e volta, modelos sem id e caminhos inválidos', () => {
+  for (const plan of [
+    { name: 'setup' }, { name: 'move' }, { name: 'money' }, { name: 'month', month: '2026-12' }, { name: 'stages' },
+    { name: 'stage', periodId: 'before' }, { name: 'rooms' }, { name: 'all' }, { name: 'step', stepId: 'etapa 1' },
+  ]) {
+    const route = { enxovalId: 'home-a', view: 'plan', categoryId: '', plan };
+    assert.deepEqual(parseAppRoute(appRoutePath(route)), route);
+    assert.equal(checkoutReturnPath(appRoutePath(route)), appRoutePath(route));
+  }
+  // O início não carrega a chave `plan`.
+  assert.deepEqual(parseAppRoute('/app/home/plano'), { enxovalId: 'home', view: 'plan', categoryId: '' });
+  assert.equal(appRouteTemplate('/app/x/plano/ate-a-chave/etapa/abc'), '/app/:enxoval/plano/ate-a-chave/etapa/:etapa');
+  assert.equal(appRouteTemplate('/app/x/plano/dinheiro/mes/2027-05'), '/app/:enxoval/plano/dinheiro/mes/:mes');
+  assert.equal(appRouteTemplate('/app/x/plano/dinheiro'), '/app/:enxoval/plano/dinheiro');
+  assert.equal(appRouteTemplate('/app/plano/ambientes'), '/app/plano/ambientes');
+  for (const path of [
+    '/app/home/plano/dinheiro/mes/2027-13', '/app/home/plano/dinheiro/etapas/nunca', '/app/home/plano/ate-a-chave/etapa/%2F..',
+    '/app/home/plano/ate-a-chave/etapa/%E0', '/app/home/plano/extra',
+  ]) {
+    assert.deepEqual(parseAppRoute(path), { enxovalId: 'home', view: 'list', categoryId: '' }, path);
+    assert.equal(checkoutReturnPath(path), '/app', path);
+  }
+  assert.equal(checkoutReturnPath('/app/home/plano/dinheiro'), '/app/home/plano/dinheiro');
+  assert.equal(checkoutReturnPath('/app/home/plano/dinheiro#x'), '/app');
+});

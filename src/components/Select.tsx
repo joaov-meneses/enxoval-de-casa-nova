@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { popoverCollisionPadding } from "./popoverCollision";
 import {
   Select as SelectRoot,
   SelectTrigger,
@@ -37,6 +38,7 @@ export function Select({
   const generatedId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const restoreAfterSave = useRef(false);
+  const [collision, setCollision] = useState(() => popoverCollisionPadding(null));
   useEffect(() => {
     if (disabled || !restoreAfterSave.current) return;
     restoreAfterSave.current = false;
@@ -57,6 +59,7 @@ export function Select({
         value={value === "" ? emptyValue : value}
         onValueChange={(next) => onChange(next === emptyValue ? "" : next)}
         disabled={disabled || !options.length}
+        onOpenChange={(open) => open && setCollision(popoverCollisionPadding(triggerRef.current))}
       >
         <SelectTrigger
           ref={triggerRef}
@@ -71,7 +74,7 @@ export function Select({
         <SelectContent
           position="popper"
           align="start"
-          collisionPadding={12}
+          collisionPadding={collision}
           onCloseAutoFocus={(event) => {
             // A save temporarily disables the trigger; restore focus when it becomes available.
             if (triggerRef.current?.disabled) {
