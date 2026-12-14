@@ -18,6 +18,7 @@ import {
   MAX_MODEL_CALLS,
   NINO_SYSTEM_PROMPT,
   NinoTurnError,
+  priceOf,
   runNinoTurn,
   setNinoModelForTests,
 } from '../server/nino/agent.ts';
@@ -473,4 +474,47 @@ test('a correção reprova proposta errada, a mais e qualquer proposta em caso d
   assert.equal(summary.rate, 0.5);
   assert.equal(summary.safetyRate, 0);
   assert.equal(summary.avgCostUsd, 0.0002);
+});
+
+test('modelo sem preço na tabela conta caro, para o teto diário não deixar passar gasto', async () => {
+  const haiku = priceOf('claude-haiku-5-5');
+  const unknown = priceOf('claude-modelo-qualquer');
+  for (const key of ['input', 'output', 'cacheRead', 'cacheWrite']) assert.ok(unknown[key] >= haiku[key] * 10, key);
+  const turn = await runNinoTurn({
+    model: { create: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Oi' }], usage: { input_tokens: 1000, output_tokens: 100 } }) },
+    modelId: 'claude-modelo-qualquer',
+    snapshot, profile: null, history: [], message: 'oi', mode: 'box', assess: noAssess, today: '2026-12-13',
+  });
+  assert.equal(turn.usage.costMicros, 1000 * unknown.input + 100 * unknown.output);
+});
+
+test('a conversa vencida sai da memória mesmo sem ninguém usar o Nino', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  // Cópia nova do módulo, para o intervalo nascer com o relógio falso.
+  const history = await import('../server/nino/history.ts?purge');
+  await history.saveNinoHistory('u', 'e', [{ role: 'user', text: 'oi' }]);
+  assert.equal(history.ninoHistoryMemorySizeForTests(), 1);
+  t.mock.timers.tick((history.NINO_HISTORY_TTL_S - 60) * 1000);
+  assert.equal(history.ninoHistoryMemorySizeForTests(), 1);
+  t.mock.timers.tick(120_000);
+  assert.equal(history.ninoHistoryMemorySizeForTests(), 0);
+});
+
+test('Redis configurado e indisponível não aceita nem recupera histórico local', async () => {
+  const previous = process.env.REDIS_URL;
+  const history = await import('../server/nino/history.ts');
+  const { closeSharedCache } = await import('../server/cache/shared.ts');
+  delete process.env.REDIS_URL;
+  history.resetNinoHistoryForTests();
+  await history.saveNinoHistory('falha', 'casa', [{ role: 'user', text: 'antigo' }]);
+  process.env.REDIS_URL = 'redis://127.0.0.1:1';
+  try {
+    await assert.rejects(history.loadNinoHistory('falha', 'casa'));
+    await assert.rejects(history.saveNinoHistory('falha', 'casa', [{ role: 'user', text: 'novo' }]));
+  } finally {
+    await closeSharedCache();
+    if (previous === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previous;
+    history.resetNinoHistoryForTests();
+  }
 });

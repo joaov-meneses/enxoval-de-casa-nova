@@ -180,7 +180,14 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
     const profile = await loadProfile(pool, enxovalId);
     // O histórico é o que o servidor guardou; o que vier no corpo do pedido é ignorado. `fresh` começa outra conversa.
     const fresh = mode === 'box' || req.body?.fresh === true;
-    const history = mode === 'chat' && !fresh ? await loadNinoHistory(user.id, enxovalId) : [];
+    let history;
+    try {
+      history = mode === 'chat' && !fresh ? await loadNinoHistory(user.id, enxovalId) : [];
+    } catch (err) {
+      await refundRequest(pool, user.id).catch(() => {});
+      getLogger().warn({ event: 'nino.history.failed', err }, 'Nino history read failed.');
+      throw new HttpError(503, UNAVAILABLE_MESSAGE, 'NINO_UNAVAILABLE');
+    }
     const limits = planLimits(plan);
     const snapshot: NinoSnapshot = {
       categories: categories.map(category => ({ id: category.id, name: category.name })),
@@ -226,11 +233,17 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
       getLogger().warn({ event: 'nino.usage.failed', err }, 'Nino usage write failed.'));
     // Só a conversa precisa de memória: o pedido rápido não guarda texto.
     if (mode === 'chat') {
-      await saveNinoHistory(user.id, enxovalId, [
+      try {
+        await saveNinoHistory(user.id, enxovalId, [
         ...history,
         { role: 'user', text: message },
         { role: 'assistant', text: result.text }
-      ]).catch(err => getLogger().warn({ event: 'nino.history.failed', err }, 'Nino history write failed.'));
+        ]);
+      } catch (err) {
+        await refundRequest(pool, user.id).catch(() => {});
+        getLogger().warn({ event: 'nino.history.failed', err }, 'Nino history write failed.');
+        throw new HttpError(503, UNAVAILABLE_MESSAGE, 'NINO_UNAVAILABLE');
+      }
     }
     recordMetric('nino_request');
     // Sem texto de pedido nem de resposta: só o necessário para custo, qualidade e conversão.

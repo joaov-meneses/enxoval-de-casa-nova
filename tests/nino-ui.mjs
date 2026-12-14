@@ -2,9 +2,9 @@
 // Precisa do app rodando (npm run dev) e de um navegador do Playwright instalado (npx playwright install chromium).
 // Rodar: NINO_UI_URL=http://localhost:3000 npm run test:nino-ui
 import assert from 'node:assert/strict';
-import { chromium } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
 
-const WIDTHS = [320, 375, 390, 414, 768];
+const WIDTHS = [320, 375, 390, 414, 425, 768];
 const browser = await chromium.launch({ channel: process.platform === 'win32' ? 'msedge' : 'chromium' });
 
 /** Nada sai da largura da tela, e todo botão visível do diálogo cabe inteiro nela. */
@@ -60,7 +60,12 @@ try {
     await page.goto(`${process.env.NINO_UI_URL ?? 'http://localhost:3000'}/app`);
     await page.locator('.workspace-app').waitFor();
     await page.locator('.mobile-bottom-nav').getByRole('button', { name: 'Meu enxoval', exact: true }).click();
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    // A lista monta depois do clique e a troca de tela volta ao topo, onde o botão flutuante cede: rolar só depois.
+    await page.locator('[data-item-id="item-0"]').first().waitFor();
+    await expect(async () => {
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await expect(page.locator('.mobile-fab-add')).not.toHaveAttribute('data-yield', /.*/, { timeout: 500 });
+    }).toPass();
     await page.getByRole('button', { name: 'Adicionar item ou ambiente', exact: true }).click();
     await page.getByRole('button', { name: /Pedir ao Nino/ }).click();
 
@@ -73,6 +78,7 @@ try {
     await dialog.getByRole('button', { name: 'Enviar pedido ao Nino', exact: true }).click();
     await dialog.getByText('Marcar Sofá como comprado por R$ 2.400,00').waitFor();
     await assertFits(page, `${width}px com proposta`);
+    if (process.env.NINO_UI_SHOTS) await page.screenshot({ path: `${process.env.NINO_UI_SHOTS}/nino-${width}.png` });
 
     await dialog.getByRole('button', { name: 'Confirmar', exact: true }).click();
     await dialog.getByRole('button', { name: 'Desfazer', exact: true }).waitFor();
@@ -84,6 +90,49 @@ try {
     assert.equal(items[1].status, 'researching', 'desfazer volta a situação anterior');
     assert.ok(patches.length >= 2);
     await assertFits(page, `${width}px desfeito`);
+    if (width === 375) {
+      const messages = [];
+      await page.route('**/api/nino/message', (route) => {
+        messages.push(route.request().postDataJSON());
+        return route.fulfill(messages.length === 1
+          ? { status: 503, json: { error: 'Tente novamente.' } }
+          : { json: { text: 'Tudo certo.', remainingToday: 8, proposals: [] } });
+      });
+      // O pedido rápido anterior não pode virar histórico da conversa; falhar não consome fresh.
+      await dialog.getByRole('tab', { name: 'Conversa', exact: true }).click();
+      await dialog.getByLabel('Seu pedido ao Nino').fill('Quanto falta comprar?');
+      await dialog.getByRole('button', { name: 'Enviar pedido ao Nino', exact: true }).click();
+      await expect(dialog.getByLabel('Seu pedido ao Nino')).toHaveValue('Quanto falta comprar?');
+      await dialog.getByRole('button', { name: 'Enviar pedido ao Nino', exact: true }).click();
+      await dialog.getByText('Tudo certo.', { exact: true }).waitFor();
+      assert.equal(messages.length, 2);
+      assert.ok(messages.every((message) => message.mode === 'chat' && message.fresh === true));
+      await dialog.getByRole('button', { name: 'Fechar janela', exact: true }).click();
+      await page.getByRole('button', { name: 'Adicionar item ou ambiente', exact: true }).click();
+      await page.getByRole('button', { name: /Pedir ao Nino/ }).click();
+      await expect(dialog.getByRole('tab', { name: 'Pedido rápido', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(dialog.getByText('Tudo certo.', { exact: true })).toHaveCount(0);
+      let release;
+      const pending = new Promise((resolve) => { release = resolve; });
+      const delayed = [];
+      await page.route('**/api/nino/message', async (route) => {
+        delayed.push(route.request().postDataJSON());
+        if (delayed.length === 1) await pending;
+        await route.fulfill({ json: { text: delayed.length === 1 ? 'Resposta do modo antigo.' : 'Conversa nova.', remainingToday: 7, proposals: [] } });
+      });
+      await dialog.getByLabel('Seu pedido ao Nino').fill('Pedido demorado');
+      await dialog.getByRole('button', { name: 'Enviar pedido ao Nino', exact: true }).click();
+      await expect.poll(() => delayed.length).toBe(1);
+      await dialog.getByRole('tab', { name: 'Conversa', exact: true }).click();
+      release();
+      await expect(dialog.getByLabel('Seu pedido ao Nino')).toBeEnabled();
+      await expect(dialog.getByText('Resposta do modo antigo.', { exact: true })).toHaveCount(0);
+      await dialog.getByLabel('Seu pedido ao Nino').fill('Conversa após pedido antigo');
+      await dialog.getByRole('button', { name: 'Enviar pedido ao Nino', exact: true }).click();
+      await dialog.getByText('Conversa nova.', { exact: true }).waitFor();
+      assert.equal(delayed[1].mode, 'chat');
+      assert.equal(delayed[1].fresh, true);
+    }
     console.log(`PASS: Nino cabe na tela, confirma e desfaz em ${width}px.`);
     await page.close();
   }

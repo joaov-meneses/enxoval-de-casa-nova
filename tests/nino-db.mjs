@@ -241,6 +241,15 @@ try {
   assert.equal(sentMessages[2].content[1].text, "e agora?");
   console.log("PASS: o histórico é o do servidor.");
 
+  // O pedido rápido não guarda texto nem apaga a conversa.
+  queue.push(say("Anotado."));
+  assert.equal((await ask("pedido rápido avulso", { mode: "box" })).status, 200);
+  queue.push(say("Certo."));
+  assert.equal((await ask("continuando")).status, 200);
+  const kept = JSON.stringify(seen.at(-1).messages);
+  assert.ok(kept.includes("quanto falta?") && !kept.includes("pedido rápido avulso"));
+  console.log("PASS: pedido rápido fica fora do histórico.");
+
   // 11. Quem divide o enxoval não vê a conversa da outra pessoa.
   cookie = "";
   const partner = await call("/auth/register", "POST", { email: "nino-editora@example.invalid", password: strongPassword() });

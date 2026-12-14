@@ -77,15 +77,26 @@ export function NinoAssistant({
   const [error, setError] = useState("");
   const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  // Respostas em trânsito pertencem à conversa em que o pedido começou.
+  const conversationVersion = useRef(0);
 
   // Trocar de enxoval começa outra conversa: as propostas antigas apontam para outra lista.
   useEffect(() => {
+    conversationVersion.current += 1;
     setTurns([]);
     setStates({});
     setError("");
   }, [enxovalId]);
   useEffect(() => {
-    if (open) setMode(open.mode);
+    if (open && open.mode !== mode) {
+      conversationVersion.current += 1;
+      setMode(open.mode);
+      setTurns([]);
+      setStates({});
+      setError("");
+    }
+    // A entrada externa troca o modo; trocar pela aba não deve reabrir o modo da entrada.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   useEffect(() => {
     const list = listRef.current;
@@ -104,12 +115,14 @@ export function NinoAssistant({
     }
     setError("");
     setSending(true);
+    const version = conversationVersion.current;
     const userTurn: Turn = { id: ++turnId, role: "user", text: message };
     // No pedido rápido, cada pedido começa do zero; na conversa, o servidor guarda o histórico.
     setTurns((current) => (mode === "box" ? [userTurn] : [...current, userTurn]));
     setDraft("");
     try {
       const reply = await sendNinoMessage({ enxovalId, message, mode, fresh: mode === "box" || turns.length === 0 });
+      if (version !== conversationVersion.current) return;
       setTurns((current) => [...current, { id: ++turnId, role: "assistant", text: reply.text, proposals: reply.proposals }]);
       setStates((current) => {
         const next = { ...current };
@@ -122,6 +135,7 @@ export function NinoAssistant({
       analytics.capture("nino_message", { mode, outcome: reply.proposals.length ? "proposal" : "answer", proposals: reply.proposals.length });
       if (status && reply.remainingToday !== status.remainingToday) onStatus({ ...status, remainingToday: reply.remainingToday });
     } catch (err) {
+      if (version !== conversationVersion.current) return;
       setTurns((current) => current.filter((turn) => turn.id !== userTurn.id));
       setDraft(message);
       if (err instanceof ApiError && err.code === "LIMIT_REACHED_NINO") {
@@ -134,7 +148,9 @@ export function NinoAssistant({
       setError(err instanceof Error ? err.message : "O Nino não conseguiu responder agora.");
     } finally {
       setSending(false);
-      inputRef.current?.focus({ preventScroll: true });
+      if (version === conversationVersion.current) {
+        inputRef.current?.focus({ preventScroll: true });
+      }
     }
   };
 
@@ -188,8 +204,10 @@ export function NinoAssistant({
 
   const switchMode = (next: NinoMode) => {
     if (next === mode) return;
+    conversationVersion.current += 1;
     setMode(next);
     setTurns([]);
+    setStates({});
     setError("");
   };
 

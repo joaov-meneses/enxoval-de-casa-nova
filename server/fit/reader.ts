@@ -3,7 +3,7 @@
 // por um falso com setNinoModelForTests. O texto da página é dado não confiável: vai delimitado, curto e sem poder de
 // mudar as regras; a resposta só vale pela ferramenta de esquema estrito, e cada número precisa aparecer no trecho.
 import type Anthropic from '@anthropic-ai/sdk';
-import { getNinoModel, isNinoConfigured, PRICES, UNKNOWN_MODEL_PRICE, type NinoModel } from '../nino/agent.ts';
+import { getNinoModel, isNinoConfigured, priceOf, type NinoModel } from '../nino/agent.ts';
 import { MAX_CM, MIN_CM, hasAnyDimension, parseDecimal, roundCm, type Dimensions } from '../../shared/fit.ts';
 import { MEASURE_TEXT_LIMIT } from './extract.ts';
 
@@ -108,7 +108,7 @@ export async function readMeasurementsWithModel(model: NinoModel, excerpt: strin
       content: `${name ? `Produto: ${name}\n` : ''}<pagina>\n${text}\n</pagina>\nRegistre as medidas do produto.`,
     }],
   });
-  const price = PRICES[MEASURE_MODEL_ID] ?? UNKNOWN_MODEL_PRICE;
+  const price = priceOf(MEASURE_MODEL_ID);
   const usage: MeasureUsage = {
     inputTokens: response.usage.input_tokens ?? 0,
     outputTokens: response.usage.output_tokens ?? 0,

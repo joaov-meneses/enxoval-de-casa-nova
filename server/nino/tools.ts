@@ -1,6 +1,7 @@
 // Ferramentas do Nino. As de leitura respondem na hora sobre uma cópia da lista; as de escrita nunca gravam:
 // viram uma proposta que a pessoa confirma no app. Regras fixas (limites do plano, item repetido, ambiente) ficam
 // aqui, em código, e não no modelo.
+import { cleanUserText, CONTEXT_NAME_MAX } from './user-text.ts';
 import { randomUUID } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
 import { foldText } from '../../src/catalog/normalize.ts';
@@ -213,8 +214,15 @@ function categoryName(snapshot: NinoSnapshot, id: string) {
 /** Acha o ambiente pelo nome: igual (sem acento e maiúsculas) primeiro, depois um que contenha o termo. */
 export function findCategory(snapshot: NinoSnapshot, name: string): NinoCategoryRef | undefined {
   const wanted = foldText(name);
-  return snapshot.categories.find(category => foldText(category.name) === wanted)
-    ?? (wanted.length >= 3 ? snapshot.categories.filter(category => foldText(category.name).includes(wanted) || wanted.includes(foldText(category.name)))[0] : undefined);
+  // Reject collisions in names displayed to the model, even when one original is an exact match.
+  const shown = snapshot.categories.filter(category => foldText(cleanUserText(category.name, CONTEXT_NAME_MAX)) === wanted);
+  if (shown.length > 1) throw new ToolInputError('Ambientes com nomes semelhantes: esclareça qual deles.');
+  const exact = snapshot.categories.filter(category => foldText(category.name) === wanted);
+  const matches = exact.length ? exact : wanted.length >= 3
+    ? snapshot.categories.filter(category => foldText(category.name).includes(wanted) || wanted.includes(foldText(category.name)))
+    : [];
+  if (matches.length > 1) throw new ToolInputError('Há mais de um ambiente com esse nome. Pergunte à pessoa qual deles.');
+  return matches[0];
 }
 
 /** Acha um item pelo id ou pelo nome. Mais de um parecido vira erro com as opções, para o modelo perguntar. */

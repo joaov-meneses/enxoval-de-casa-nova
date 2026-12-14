@@ -2,7 +2,7 @@
 // assim ninguém forja uma fala do Nino. Fica no Redis (quando há REDIS_URL) e na memória do processo, por pouco tempo,
 // e nunca vai para o banco nem para o log.
 import { NINO_MAX_HISTORY, type NinoHistoryTurn } from '../../shared/nino.ts';
-import { sharedGet, sharedSet } from '../cache/shared.ts';
+import { isSharedCacheConfigured, sharedGetStrict, sharedSet } from '../cache/shared.ts';
 import { getLogger } from '../logger.ts';
 
 /** Fixo no código: a política de privacidade cita este prazo. */
@@ -37,7 +37,7 @@ function cleanTurns(value: unknown): NinoHistoryTurn[] {
 export async function loadNinoHistory(userId: string, enxovalId: string): Promise<NinoHistoryTurn[]> {
   const key = historyKey(userId, enxovalId);
   purgeExpired(Date.now());
-  const stored = await sharedGet(key) ?? memory.get(key)?.value;
+  const stored = isSharedCacheConfigured() ? await sharedGetStrict(key) : memory.get(key)?.value;
   if (!stored) return [];
   try {
     return cleanTurns(JSON.parse(stored));
@@ -50,12 +50,19 @@ export async function loadNinoHistory(userId: string, enxovalId: string): Promis
 export async function saveNinoHistory(userId: string, enxovalId: string, turns: NinoHistoryTurn[]) {
   const key = historyKey(userId, enxovalId);
   const value = JSON.stringify(cleanTurns(turns));
+  if (isSharedCacheConfigured()) {
+    if (!await sharedSet(key, value, NINO_HISTORY_TTL_S)) throw new Error('Não foi possível guardar o histórico do Nino.');
+    return;
+  }
   const now = Date.now();
   purgeExpired(now);
   memory.delete(key);
   if (memory.size >= MEMORY_MAX) memory.delete(memory.keys().next().value as string);
   memory.set(key, { expires: now + NINO_HISTORY_TTL_S * 1000, value });
-  await sharedSet(key, value, NINO_HISTORY_TTL_S);
+}
+
+export function ninoHistoryMemorySizeForTests() {
+  return memory.size;
 }
 
 export function resetNinoHistoryForTests() {

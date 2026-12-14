@@ -112,6 +112,14 @@ export async function sharedGet(key: string): Promise<string | null> {
   }
 }
 
+/** Leitura para dados que não podem recorrer a valores antigos quando o Redis falha. */
+export async function sharedGetStrict(key: string): Promise<string | null> {
+  const redis = await getClient();
+  if (!redis) throw new Error('Redis indisponível.');
+  const value = await redis.get(prefix() + key);
+  return typeof value === 'string' ? value : null;
+}
+
 export async function sharedSet(key: string, value: string, ttlSeconds: number) {
   const redis = await getClient();
   if (!redis) return false;
