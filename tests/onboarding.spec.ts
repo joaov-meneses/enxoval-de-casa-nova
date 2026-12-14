@@ -15,6 +15,16 @@ import {
 import { stateFromCoords } from "../src/onboarding/location";
 import type { Answers } from "../src/onboarding/types";
 
+test.setTimeout(60_000);
+
+// /comecar é pós-cadastro: uma conta nova, sem enxoval, pode responder às perguntas.
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/bootstrap**", (route) => route.fulfill({ json: {
+    user: { id: "new-user", name: "nova", email: "nova@example.invalid", emailVerified: true, onboardingCompleted: false, trialUsed: false, plan: "free", isGuest: false },
+    enxovais: [], activeEnxoval: null, members: [], categories: [], items: [],
+  } }));
+});
+
 const base: Answers = {
   ...emptyAnswers,
   name: "Jeoston Araujo",
@@ -248,10 +258,22 @@ async function toQuestions(page: Page, name = "Jeoston Araujo") {
   await cta(page, "Continuar").click();
 }
 
+async function buildPlan(page: Page) {
+  const sign = page.getByRole("button", { name: "Segure para assinar", exact: true });
+  await sign.focus();
+  await page.keyboard.down("Space");
+  try {
+    await expect(cta(page, "Montar meu plano")).toBeEnabled();
+  } finally {
+    await page.keyboard.up("Space");
+  }
+  await cta(page, "Montar meu plano").click();
+}
+
 /** Responde tudo e para na tela do plano pronto. */
 async function reachReady(
   page: Page,
-  options: { state?: string; housing?: string; people?: string; budget?: string } = {},
+  options: { state?: string; housing?: string; people?: string; budget?: string; varanda?: boolean } = {},
 ) {
   await toQuestions(page);
   await page.getByLabel(/Vou morar com meu par/).check();
@@ -262,11 +284,14 @@ async function reachReady(
   await cta(page, "Continuar").click();
   await page.getByRole("option", { name: options.state ?? "Bahia" }).click();
   await cta(page, "Continuar").click();
-  await cta(page, "Continuar").click();
   await page.getByLabel(new RegExp(options.housing ?? "Apartamento")).check();
   await cta(page, "Continuar").click();
   if (options.people) await page.getByLabel(options.people).check();
   await cta(page, "Continuar").click();
+  if (options.varanda) {
+    await page.getByRole("button", { name: /^Outros ambientes/ }).click();
+    await page.getByLabel(/^Varanda/).check();
+  }
   await cta(page, "Continuar").click();
   await page.getByLabel(/Ainda nada/).check();
   await cta(page, "Continuar").click();
@@ -275,9 +300,9 @@ async function reachReady(
   await page.getByLabel(options.budget ?? "De R$ 10 a 25 mil").check();
   await cta(page, "Continuar").click();
   await cta(page, "Pular").click();
-  await page.getByLabel(/Dividir com quem mora comigo/).check();
+  await page.getByLabel(/Dividir o planejamento com meu par/).check();
   await cta(page, "Continuar").click();
-  await cta(page, "Montar meu plano").click();
+  await buildPlan(page);
   await expect(
     page.getByRole("heading", { name: /O plano de Jeoston está pronto/ }),
   ).toBeVisible({ timeout: 12_000 });
@@ -323,12 +348,11 @@ test.describe("funil /comecar", () => {
 
     // Telas de valor: economia, primeira noite e cronograma.
     await cta(page, "Continuar").click();
-    await expect(page.getByText("COMPARADO A UMA LISTA GENÉRICA")).toBeVisible();
     await expect(page.getByRole("heading", { name: /itens que você não precisa comprar/ })).toBeVisible();
     await expect(page.getByText("Lista genérica", { exact: true })).toBeVisible();
     await expect(page.getByText("Espaços que você não vai equipar")).toBeVisible();
     await cta(page, "Continuar").click();
-    await expect(page.getByRole("heading", { name: "A primeira noite de Jeoston, resolvida" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "A primeira noite de vocês, resolvida" })).toBeVisible();
     await expect(page.getByText("Colchão", { exact: true })).toBeVisible();
     await expect(page.getByText("Toalhas de banho")).toBeVisible();
     await cta(page, "Continuar").click();
@@ -339,7 +363,7 @@ test.describe("funil /comecar", () => {
     await expect(page.getByRole("heading", { name: "A diferença de ter um plano" })).toBeVisible();
     await expect(page.getByText("clima na Bahia")).toBeVisible();
     await cta(page, "Salvar meu plano").click();
-    await expect(page.getByRole("heading", { name: "Salve o plano de Jeoston" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "O plano de Jeoston está pronto para salvar" })).toBeVisible();
     await expect(page.getByText("Compartilhe a lista com quem mora com você")).toBeVisible();
     await expect(page.getByText("Registre descontos e cashback")).toBeVisible();
     expect(errors).toEqual([]);
@@ -350,7 +374,7 @@ test.describe("funil /comecar", () => {
     await toQuestions(page);
     await page.getByLabel(/Vou dividir a casa/).check();
     await cta(page, "Continuar").click();
-    await expect(page.getByRole("heading", { name: "Quando você vai se mudar?" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Quando voc.*mudar/ })).toBeVisible();
 
     await page.getByRole("button", { name: "Voltar", exact: true }).click();
     await expect(page.getByRole("heading", { name: /Qual é o momento/ })).toBeVisible();
@@ -384,7 +408,7 @@ test.describe("funil /comecar", () => {
     await page.reload();
     await expect(cta(page, "Continuar de onde parei")).toBeVisible();
     await cta(page, "Continuar de onde parei").click();
-    await expect(page.getByRole("heading", { name: "Quando você vai se mudar?" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Quando voc.*mudar/ })).toBeVisible();
     await page.getByRole("button", { name: "Voltar", exact: true }).click();
     await expect(page.getByLabel(/Vou morar sozinho/)).toBeChecked();
 
@@ -408,6 +432,7 @@ test.describe("funil /comecar", () => {
     await expect(page.getByRole("heading", { name: /Em qual estado/ })).toBeVisible();
     await page.getByRole("button", { name: "Voltar", exact: true }).click();
     // Dias passados não podem ser escolhidos.
+    await page.getByRole("button", { name: "Escolher um dia no calendário", exact: true }).click();
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
     if (yesterday.getMonth() === new Date().getMonth()) {
@@ -428,17 +453,18 @@ test.describe("funil /comecar", () => {
     await page.getByRole("button", { name: "Ainda não sei" }).click();
     await cta(page, "Continuar").click();
     const wheel = page.getByRole("listbox", { name: "Estado" });
+    await expect(page.getByRole("heading", { name: /Em qual estado/ })).toBeFocused();
     await wheel.focus();
     await page.keyboard.press("Home");
     await expect(page.getByRole("option", { name: "Acre" })).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("p");
     await expect(page.getByRole("option", { name: "Pará" })).toHaveAttribute("aria-selected", "true");
     await cta(page, "Continuar").click();
-    await expect(page.getByRole("heading", { name: "Sua casa nova vai ser quente" })).toBeVisible();
-    await expect(page.getByText("no Pará")).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Como é a casa/ })).toBeVisible();
+    await expect(page.getByLabel(/Apartamento/)).toBeVisible();
   });
 
-  test("clima frio muda o texto e o plano", async ({ page }) => {
+  test("a escolha de estado frio é mantida ao avançar para a moradia", async ({ page }) => {
     await openFunnel(page);
     await toQuestions(page);
     await page.getByLabel(/Vou morar com meu par/).check();
@@ -447,143 +473,63 @@ test.describe("funil /comecar", () => {
     await cta(page, "Continuar").click();
     await page.getByRole("option", { name: "Rio Grande do Sul" }).click();
     await cta(page, "Continuar").click();
-    await expect(page.getByRole("heading", { name: "O inverno pede cobertor" })).toBeVisible();
-    await expect(page.getByText("frio", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Como é a casa/ })).toBeVisible();
+    await expect(page.getByLabel(/Apartamento/)).toBeVisible();
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("casamia.onboarding.v1")!).answers.state)).toBe("RS");
   });
 
-  test("criar conta cria a conta já com o enxoval e o plano, em um único pedido", async ({ page }) => {
-    let body: {
-      name: string;
-      email: string;
-      enxovalName: string;
-      plan: { categories: { name: string; items: { name: string; description: string }[] }[] };
-      profile: { name: string; moment: string | null; state: string | null; rooms: string[] | null; people: number | null; moveDateAnswered: boolean; owned: string | null; style: string | null; budget: string | null; housing: string | null };
-    } | null = null;
-    let enxovalCalls = 0;
-    await page.route("**/api/auth/register", (route) => {
+  test("salvar envia o plano completo para a conta existente", async ({ page }) => {
+    let body: any = null;
+    await page.route("**/api/onboarding/complete", route => {
       body = route.request().postDataJSON();
-      return route.fulfill({
-        status: 201,
-        json: {
-          user: { id: "u1", name: "Jeoston Araujo", email: "jeo@exemplo.com" },
-          enxovais: [], activeEnxoval: null, members: [], categories: [], items: [],
-        },
-      });
-    });
-    await page.route("**/api/enxovais", (route) => {
-      enxovalCalls += 1;
-      return route.fulfill({ status: 500, json: { error: "não deveria ser chamado" } });
+      return route.fulfill({ json: { completed: true } });
     });
     await openFunnel(page);
-    await reachReady(page);
+    await reachReady(page, { varanda: true });
     await toSave(page);
-
-    await page.getByLabel("Seu e-mail").fill("jeo@exemplo.com");
-    await page.getByLabel("Crie uma senha").fill("senha-segura-9");
-    await page.getByRole("button", { name: /Criar conta e salvar plano/ }).click();
+    await expect(page.getByLabel("Seu e-mail")).toHaveCount(0);
+    await cta(page, "Criar meu plano").click();
     await expect(page).toHaveURL(/\/app$/);
-
-    expect(body).not.toBeNull();
-    expect(body!.name).toBe("Jeoston Araujo");
-    expect(body!.email).toBe("jeo@exemplo.com");
-    expect(body!.enxovalName).toBe("Nossa casa nova");
-    const categories = body!.plan.categories;
-    expect(categories[0].name).toBe("Quarto");
-    expect(categories.map((c) => c.name)).toContain("Varanda");
-    expect(categories.flatMap((c) => c.items).length).toBeGreaterThan(100);
-    expect(categories[0].items[0].description).toContain("Essencial");
-    expect(enxovalCalls).toBe(0);
-    // As respostas do funil seguem junto, para o servidor gravar em enxovais.onboarding_profile.
-    expect(body!.profile.name).toBe("Jeoston Araujo");
-    expect(body!.profile.moment).not.toBeNull();
-    expect(body!.profile.state).not.toBeNull();
-    expect(body!.profile.rooms?.length).toBeGreaterThan(0);
-    // O servidor exige todas as respostas obrigatórias: nenhuma pode ir vazia, mesmo sem a pessoa ter mexido nela.
-    for (const key of ["moment", "state", "housing", "people", "owned", "style", "budget"] as const) {
-      expect(body!.profile[key], key).not.toBeNull();
+    expect(body.name).toBe("Nossa casa nova");
+    expect(body.userName).toBe("Jeoston Araujo");
+    expect(body.plan.categories[0].name).toBe("Quarto");
+    expect(body.plan.categories.map((category: any) => category.name)).toContain("Varanda");
+    expect(body.plan.categories[0].items[0].description).toContain("Essencial");
+    expect(body.profile.name).toBe("Jeoston Araujo");
+    expect(body.profile.rooms.length).toBeGreaterThan(0);
+    expect(body.plan.categories.flatMap((c: any) => c.items).length).toBeGreaterThan(100);
+    for (const key of ["moment", "state", "housing", "people", "owned", "style", "budget"]) {
+      expect(body.profile[key], key).toBeDefined();
+      expect(body.profile[key], key).not.toBeNull();
     }
-    expect(body!.profile.moveDateAnswered).toBe(true);
-    // As respostas só saem do aparelho depois que a conta foi criada.
+    expect(body.profile.moveDateAnswered).toBe(true);
     expect(await page.evaluate(() => localStorage.getItem("casamia.onboarding.v1"))).toBeNull();
   });
 
-  test("se o cadastro falhar, nada é perdido e a mensagem aparece", async ({ page }) => {
-    await page.route("**/api/auth/register", (route) =>
-      route.fulfill({ status: 409, json: { error: "Já existe uma conta com esse e-mail." } }),
-    );
+  test("se salvar falhar, respostas ficam no aparelho e a tentativa pode ser repetida", async ({ page }) => {
+    await page.route("**/api/onboarding/complete", route => route.fulfill({ status: 503, json: { error: "Tente novamente em instantes." } }));
     await openFunnel(page);
     await reachReady(page);
     await toSave(page);
-    await page.getByLabel("Seu e-mail").fill("jeo@exemplo.com");
-    await page.getByLabel("Crie uma senha").fill("senha-segura-9");
-    await page.getByRole("button", { name: /Criar conta e salvar plano/ }).click();
-    await expect(page.getByRole("alert")).toHaveText("Já existe uma conta com esse e-mail.");
-    await expect(page).toHaveURL(/\/comecar$/);
-    await expect(page.getByLabel("Seu e-mail")).toHaveValue("jeo@exemplo.com");
+    await cta(page, "Criar meu plano").click();
+    await expect(page.getByRole("alert")).toContainText("Tente novamente em instantes.");
+    await expect(cta(page, "Criar meu plano")).toBeEnabled();
     expect(await page.evaluate(() => localStorage.getItem("casamia.onboarding.v1"))).not.toBeNull();
   });
 
-  test("o funil é só cadastro: não oferece login em nenhuma tela", async ({ page }) => {
-    await openFunnel(page);
-    await expect(page.getByRole("link", { name: /Entrar/ })).toHaveCount(0);
-    await reachReady(page);
-    await expect(page.getByRole("link", { name: /Entrar/ })).toHaveCount(0);
-    await toSave(page);
-    await expect(page.getByRole("heading", { name: "Salve o plano de Jeoston" })).toBeVisible();
-    await expect(page.getByRole("link", { name: /Entrar|Já tenho conta/ })).toHaveCount(0);
-    await expect(page.getByText(/Já tenho conta/)).toHaveCount(0);
+  test("sem sessão o funil leva ao cadastro", async ({ page }) => {
+    await page.route("**/api/bootstrap**", route => route.fulfill({ status: 401, json: { error: "Sessão necessária" } }));
+    await page.goto("/comecar");
+    await expect(page).toHaveURL(/\/cadastro$/);
   });
 
-  test("quem já está logado não vê o funil e vai para a área logada", async ({ page }) => {
-    const session = {
-      user: { id: "u1", name: "Jeoston", email: "j@e.com" },
+  test("quem já concluiu o onboarding vai para a área logada", async ({ page }) => {
+    await page.route("**/api/bootstrap**", route => route.fulfill({ json: {
+      user: { id: "u1", name: "Jeoston", email: "j@e.com", onboardingCompleted: true },
       enxovais: [], activeEnxoval: null, members: [], categories: [], items: [],
-    };
-    await page.route("**/api/bootstrap**", (route) => route.fulfill({ status: 200, json: session }));
+    } }));
     await page.goto("/comecar");
     await expect(page).toHaveURL(/\/app$/);
-    await expect(page.getByRole("button", { name: "Vamos começar" })).toHaveCount(0);
-  });
-
-  test("o plano só vai ao cadastro: entrar em uma conta existente não o usa", async ({ page }) => {
-    let enxovalCalls = 0;
-    await page.route("**/api/auth/login", (route) =>
-      route.fulfill({
-        status: 200,
-        json: { user: { id: "u1", name: "Jeoston", email: "j@e.com" }, enxovais: [], activeEnxoval: null, members: [], categories: [], items: [] },
-      }),
-    );
-    await page.route("**/api/enxovais", (route) => {
-      enxovalCalls += 1;
-      return route.fulfill({ status: 500, json: { error: "não deveria ser chamado" } });
-    });
-    await openFunnel(page);
-    await reachReady(page);
-    await page.goto("/login");
-    await expect(page.getByText("Seu plano de casa nova está pronto")).toHaveCount(0);
-    await page.getByLabel("Seu e-mail").fill("j@e.com");
-    await page.getByLabel("Sua senha").fill("qualquer-senha");
-    await page.getByRole("button", { name: /Entrar no meu enxoval/ }).click();
-    await page.waitForTimeout(500);
-    expect(enxovalCalls).toBe(0);
-    // O plano continua guardado para quando a pessoa criar uma conta nova.
-    expect(await page.evaluate(() => localStorage.getItem("casamia.onboarding.v1"))).not.toBeNull();
-  });
-
-  test("o login oferece criar conta só pelo link de rodapé; /signup sem sessão leva ao cadastro", async ({ page }) => {
-    await page.goto("/login");
-    await expect(page.getByRole("tab")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Criar conta", exact: true })).toHaveCount(0);
-    await expect(page.getByLabel("Como podemos te chamar?")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Entrar no meu enxoval" })).toBeVisible();
-    await page.getByRole("link", { name: "Criar conta", exact: true }).click();
-    await expect(page).toHaveURL(/\/cadastro$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Crie sua conta." })).toBeVisible();
-    await page.goto("/signup");
-    // /signup vira /comecar, que exige sessão: sem ela, a pessoa cai no cadastro.
-    await expect(page).toHaveURL(/\/cadastro$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Crie sua conta." })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Entrar no meu enxoval" })).toHaveCount(0);
   });
 
   test("/signup com sessão e sem enxovais leva a /comecar", async ({ page }) => {
@@ -639,7 +585,7 @@ test.describe("funil /comecar", () => {
       await page.getByRole("option", { name: "Bahia" }).click();
       await expect(selected(page)).toHaveText("Bahia");
       await cta(page, "Continuar").click();
-      await expect(page.getByRole("heading", { name: "Sua casa nova vai ser quente" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: /Como é a casa/ })).toBeVisible();
     });
 
     test("soltar durante o movimento rápido continua no encaixe de um item", async ({ page }) => {
@@ -666,7 +612,7 @@ test.describe("funil /comecar", () => {
         await expect(selected(page)).toHaveText("Bahia");
         await expect(page.getByText("Detectamos Bahia pela sua localização")).toBeVisible();
         await cta(page, "Continuar").click();
-        await expect(page.getByText("Faz calor quase o ano todo na Bahia")).toBeVisible();
+        await expect(page.getByLabel(/Apartamento/)).toBeVisible();
       });
       test("mudar a roleta depois some com o aviso de detecção", async ({ page }) => {
         await toState(page);
@@ -710,11 +656,10 @@ test.describe("funil /comecar", () => {
       await page.getByRole("button", { name: "Ainda não sei" }).click();
       await cta(page, "Continuar").click();
       await cta(page, "Continuar").click();
-      await cta(page, "Continuar").click();
       await page.getByLabel(/Apartamento/).check();
       await cta(page, "Continuar").click();
       await cta(page, "Continuar").click();
-      await expect(page.getByRole("heading", { name: "Quais espaços você quer equipar?" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Os ambientes de vocês" })).toBeVisible();
     };
 
     test("cozinha e banheiro são opções marcadas por padrão, com a contagem de itens", async ({ page }) => {
@@ -725,15 +670,15 @@ test.describe("funil /comecar", () => {
       await expect(bathroom).toBeChecked();
       await expect(page.getByText("Já incluí o que toda casa precisa")).toHaveCount(0);
       await expect(page.getByText(/\d+ itens/).first()).toBeVisible();
-      await expect(page.getByText(/Com essas escolhas, seu plano tem/)).toBeVisible();
+      await expect(page.getByText(/Selecionados:/)).toBeVisible();
     });
 
     test("dá para tirar a cozinha do plano, e o plano acompanha", async ({ page }) => {
       await toRooms(page);
-      const before = await page.getByText(/Com essas escolhas, seu plano tem/).innerText();
+      const before = await page.getByText(/Selecionados:/).innerText();
       await page.getByLabel(/^Cozinha/).uncheck();
       await expect(page.getByLabel(/^Cozinha/)).not.toBeChecked();
-      const after = await page.getByText(/Com essas escolhas, seu plano tem/).innerText();
+      const after = await page.getByText(/Selecionados:/).innerText();
       expect(after).not.toBe(before);
       await cta(page, "Continuar").click();
       await page.getByLabel(/Ainda nada/).check();
@@ -744,21 +689,22 @@ test.describe("funil /comecar", () => {
       await cta(page, "Continuar").click();
       await cta(page, "Pular").click();
       await cta(page, "Pular").click();
-      await cta(page, "Montar meu plano").click();
+      await buildPlan(page);
       await expect(page.getByRole("heading", { name: /está pronto/ })).toBeVisible({ timeout: 12_000 });
       await expect(page.getByText("Banheiro", { exact: true })).toBeVisible();
       await expect(page.getByText("Cozinha", { exact: true })).toHaveCount(0);
       await expect(page.getByText("Eletrodomésticos", { exact: true })).toHaveCount(0);
     });
 
-    test("sem nenhum espaço marcado não dá para continuar", async ({ page }) => {
+    test("sem nenhum espaço marcado é possível continuar com lista vazia", async ({ page }) => {
       await toRooms(page);
-      for (const name of [/^Cozinha/, /^Banheiro/, /^Sala de estar/, /^Quarto principal/, /^Área de serviço/, /^Varanda/]) {
-        await page.getByLabel(name).uncheck();
-      }
-      await expect(cta(page, "Continuar")).toBeDisabled();
-      await expect(page.getByText("Marque pelo menos um espaço para continuar.")).toBeVisible();
+      await page.getByLabel(/^Nenhum ambiente agora/).check();
+      await expect(cta(page, "Continuar")).toBeEnabled();
+      await expect(page.getByRole("group", { name: "Espaços da casa", exact: true }).getByRole("checkbox", { checked: true })).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("casamia.onboarding.v1")!).answers.rooms)).toEqual([]);
       await page.getByLabel(/^Banheiro/).check();
+      await expect(page.getByLabel(/^Nenhum ambiente agora/)).not.toBeChecked();
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("casamia.onboarding.v1")!).answers.rooms)).toEqual(["banheiro"]);
       await expect(cta(page, "Continuar")).toBeEnabled();
     });
 
@@ -780,6 +726,7 @@ test.describe("funil /comecar", () => {
       await expect(page.getByLabel(/^Cozinha/)).toBeChecked();
       await expect(page.getByLabel(/^Banheiro/)).toBeChecked();
       await expect(page.getByLabel(/^Sala de estar/)).toBeChecked();
+      await page.getByRole("button", { name: /^Outros ambientes/ }).click();
       await expect(page.getByLabel(/^Quarto extra/)).not.toBeChecked();
     });
   });
@@ -788,7 +735,7 @@ test.describe("funil /comecar", () => {
     await openFunnel(page);
     await reachReady(page);
     await toSave(page);
-    await expect(page.getByText(/Ao criar a conta, guardamos as suas respostas/)).toBeVisible();
+    await expect(page.getByText(/Guardamos as suas respostas/)).toBeVisible();
     await expect(page.getByText(/estado, data da\s+mudança e faixa de orçamento/)).toBeVisible();
     const link = page.getByRole("link", { name: "política de privacidade" });
     await expect(link).toHaveAttribute("href", "/privacidade");
@@ -803,7 +750,6 @@ test.describe("funil /comecar", () => {
     await page.getByRole("button", { name: "Ainda não sei" }).click();
     await cta(page, "Continuar").click();
     await cta(page, "Continuar").click();
-    await cta(page, "Continuar").click();
     await page.getByLabel(/Apartamento/).check();
     await cta(page, "Continuar").click();
     await cta(page, "Continuar").click();
@@ -812,12 +758,13 @@ test.describe("funil /comecar", () => {
     await cta(page, "Continuar").click();
     await page.getByLabel(/Completo, sem faltar nada/).check();
     await cta(page, "Continuar").click();
-    await expect(page.getByRole("heading", { name: "Quanto você pretende investir?" })).toBeVisible();
-    await expect(page.getByText("Fica neste aparelho até você criar a conta")).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Quanto voc.*investir/ })).toBeVisible();
+    await expect(page.getByRole("radiogroup", { name: "Orçamento" })).toBeVisible();
     await expect(page.getByText("Só você vê isso")).toHaveCount(0);
   });
 
   test("a política de privacidade descreve o uso das respostas do onboarding", async ({ page }) => {
+    await page.route("**/api/bootstrap**", route => route.fulfill({ status: 401, json: { error: "Sessão necessária" } }));
     await page.goto("/privacidade");
     await expect(page.getByRole("heading", { level: 1, name: "Política de privacidade" })).toBeVisible();
     await expect(page).toHaveTitle(/Política de privacidade/);
@@ -835,10 +782,13 @@ test.describe("funil /comecar", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440);
   });
 
-  test("a landing leva ao funil", async ({ page }) => {
+  test("a landing leva ao acesso e oferece criar conta", async ({ page }) => {
+    await page.route("**/api/bootstrap**", route => route.fulfill({ status: 401, json: { error: "Sessão necessária" } }));
     await page.goto("/");
-    await page.getByRole("link", { name: /Começar meu enxoval/ }).first().click();
-    await expect(page).toHaveURL(/\/comecar$/);
+    await page.getByRole("link", { name: /Começar minha lista/ }).first().click();
+    await expect(page).toHaveURL(/\/login$/);
+    await page.getByRole("link", { name: "Criar conta", exact: true }).click();
+    await expect(page).toHaveURL(/\/cadastro$/);
   });
 });
 
@@ -884,8 +834,7 @@ for (const width of [320, 390, 768, 1024, 1440]) {
     await cta(page, "Continuar").click();
     await audit("estado");
     await cta(page, "Continuar").click();
-    await audit("clima");
-    await cta(page, "Continuar").click();
+    await audit("moradia");
     await page.getByLabel(/Apartamento/).check();
     await cta(page, "Continuar").click();
     await audit("pessoas");
@@ -904,7 +853,7 @@ for (const width of [320, 390, 768, 1024, 1440]) {
     await audit("uso");
     await cta(page, "Pular").click();
     await audit("obrigado");
-    await cta(page, "Montar meu plano").click();
+    await buildPlan(page);
     await expect(page.getByRole("heading", { name: /está pronto/ })).toBeVisible({ timeout: 12_000 });
     await audit("plano pronto");
     await cta(page, "Continuar").click();

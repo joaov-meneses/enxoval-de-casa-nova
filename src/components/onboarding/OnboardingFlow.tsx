@@ -988,7 +988,7 @@ function OnboardingContent() {
 
   return (
     <div className="ob" data-step={step} data-reviewing={reviewing}>
-      <div className="ob-desktop-header">
+      <div className="ob-desktop-header" role="region" aria-label="Casa Mia">
         <span className="brand-link">
           <Brand />
         </span>

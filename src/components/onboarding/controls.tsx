@@ -296,6 +296,7 @@ export function WheelPicker({
   );
   const [active, setActive] = useState(initialIndex);
   const commitTimer = useRef<number | null>(null);
+  const scrollTarget = useRef<number | null>(null);
   const frame = useRef(0);
   const drag = useRef<{
     id: number;
@@ -331,6 +332,8 @@ export function WheelPicker({
   const scrollToIndex = useCallback(
     (index: number, smooth = true) => {
       const clamped = Math.min(Math.max(index, 0), options.length - 1);
+      if (commitTimer.current) window.clearTimeout(commitTimer.current);
+      scrollTarget.current = clamped;
       setActive(clamped);
       listRef.current?.scrollTo({
         top: clamped * WHEEL_ROW,
@@ -345,6 +348,8 @@ export function WheelPicker({
   useEffect(() => {
     const index = options.findIndex((o) => o.value === value);
     if (index >= 0 && index !== active && !drag.current) {
+      if (commitTimer.current) window.clearTimeout(commitTimer.current);
+      scrollTarget.current = index;
       setActive(index);
       listRef.current?.scrollTo({ top: index * WHEEL_ROW, behavior: "smooth" });
     }
@@ -354,6 +359,8 @@ export function WheelPicker({
 
   // Mouse: clicar e puxar. No toque, a rolagem nativa já funciona.
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    scrollTarget.current = null;
+    if (commitTimer.current) window.clearTimeout(commitTimer.current);
     if (event.pointerType !== "mouse" || event.button !== 0) return;
     const list = listRef.current;
     if (!list) return;
@@ -418,6 +425,12 @@ export function WheelPicker({
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
       const top = listRef.current?.scrollTop ?? 0;
+      // Cliques e teclado já confirmaram o destino. A animação passa por outros estados,
+      // mas eles não são uma nova escolha da pessoa (nem podem sobrescrever o destino).
+      if (scrollTarget.current !== null) {
+        if (Math.abs(top - scrollTarget.current * WHEEL_ROW) <= 1) scrollTarget.current = null;
+        return;
+      }
       const index = Math.min(
         Math.max(Math.round(top / WHEEL_ROW), 0),
         options.length - 1,
@@ -458,6 +471,7 @@ export function WheelPicker({
         aria-label={label}
         aria-activedescendant={`${uid}-${options[active]?.value}`}
         onScroll={handleScroll}
+        onWheel={() => { scrollTarget.current = null; }}
         onKeyDown={handleKeyDown}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
