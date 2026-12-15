@@ -257,6 +257,10 @@ async function runLoop(input: NinoTurnInput, usage: NinoUsage): Promise<NinoTurn
       }
       const outcome = await runNinoTool(use.name, use.input, input.snapshot, input.assess);
       if (outcome.kind === 'proposal') {
+        // O cartao e a acao sao saida ao cliente. Recuse, sem alterar dados, se contiverem conteudo proibido.
+        if (!inspectNinoOutput(JSON.stringify(outcome.proposal))) {
+          return { text: FALLBACK_REFUSAL, proposals: [], outcome: 'refusal', tools, usage };
+        }
         proposals.push(outcome.proposal);
         results.push({ type: 'tool_result', tool_use_id: use.id, content: toolData(`Proposta mostrada à pessoa: ${outcome.proposal.summary}.`) });
       } else {
