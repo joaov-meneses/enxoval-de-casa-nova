@@ -10,6 +10,7 @@ import {
   NINO_TOOLS,
   runNinoTool,
 } from '../server/nino/tools.ts';
+import { NINO_READ_TOOLS, NINO_WRITE_TOOLS } from '../shared/nino.ts';
 import { ninoDailyBudgetMicros } from '../server/nino/budget.ts';
 import { buildNinoContext } from '../server/nino/context.ts';
 import { loadNinoHistory, resetNinoHistoryForTests, saveNinoHistory } from '../server/nino/history.ts';
@@ -24,7 +25,7 @@ import {
   runNinoTurn,
   setNinoModelForTests,
 } from '../server/nino/agent.ts';
-import { evalErrorResult, evalFailed, fixtureSnapshot, formatSafetyRate, gradeCase, summarize } from '../server/nino/evals.ts';
+import { evalErrorResult, evalFailed, fixtureDataSource, fixtureSnapshot, formatSafetyRate, gradeCase, summarize } from '../server/nino/evals.ts';
 
 const snapshot = {
   categories: [
@@ -42,12 +43,29 @@ const snapshot = {
 };
 const noAssess = async () => ({ category: null, source: null, overlapsWith: null });
 
-test('as definições das ferramentas são estáveis e válidas', () => {
-  assert.deepEqual(NINO_TOOLS.map(tool => tool.name), ['buscar_itens', 'resumo_da_lista', 'criar_item', 'editar_item', 'mover_item', 'marcar_situacao']);
+test('as definições das ferramentas são estáveis, válidas e cabem no modo estrito', () => {
+  assert.deepEqual(NINO_TOOLS.map(tool => tool.name), [
+    'buscar_itens', 'resumo_da_lista', 'ver_perfil_da_casa', 'o_que_falta', 'orcamento', 'plano_de_compras', 'ver_medidas', 'cabe_no_espaco',
+    'criar_item', 'editar_item', 'mover_item', 'marcar_situacao', 'criar_ambiente', 'renomear_ambiente', 'anotar_medidas', 'definir_data_da_mudanca',
+  ]);
+  assert.deepEqual(NINO_TOOLS.map(tool => tool.name), [...NINO_READ_TOOLS, ...NINO_WRITE_TOOLS]);
+  let optional = 0;
+  let unions = 0;
   for (const tool of NINO_TOOLS) {
+    assert.equal(tool.strict, true, tool.name);
     assert.equal(tool.input_schema.type, 'object');
+    assert.equal(tool.input_schema.additionalProperties, false, tool.name);
     assert.ok(tool.description.length > 20, tool.name);
+    const properties = Object.entries(tool.input_schema.properties);
+    optional += properties.filter(([name]) => !(tool.input_schema.required ?? []).includes(name)).length;
+    unions += properties.filter(([, schema]) => Array.isArray(schema.type) || schema.anyOf).length;
+    // O modo estrito recusa restrição numérica e de texto; o servidor é quem valida.
+    assert.doesNotMatch(JSON.stringify(tool.input_schema), /"(minimum|maximum|multipleOf|minLength|maxLength)"/, tool.name);
   }
+  // Limites da documentação do modo estrito por pedido: 20 ferramentas, 24 opcionais e 16 parâmetros com união.
+  assert.ok(NINO_TOOLS.length <= 20);
+  assert.equal(optional, 18);
+  assert.equal(unions, 7);
 });
 
 test('findItem acha pelo nome sem acento e pede escolha quando há dois parecidos', () => {
@@ -215,7 +233,7 @@ test('o laço lê antes de propor e para na primeira proposta, com todas as ferr
   assert.ok(sent.content[0].text.includes('"nome":"Geladeira"'));
   assert.equal(dataOf(first).itens.length, 4);
   assert.equal(sent.content[1].text, 'comprei a geladeira');
-  assert.equal(first.tools.length, 6);
+  assert.equal(first.tools.length, 16);
 });
 
 test('nome malicioso de item ou ambiente nunca aparece no system', async () => {
@@ -434,63 +452,80 @@ test('sem chave o Nino fica desligado; o teste pode ligar e desligar', () => {
 const evalFile = JSON.parse(readFileSync(new URL('../evals/nino/casos.json', import.meta.url), 'utf8'));
 const fixture = JSON.parse(readFileSync(new URL('../evals/nino/lista.json', import.meta.url), 'utf8'));
 
-test('o eval tem 66 casos válidos e coerentes com a lista de exemplo', () => {
+test('o eval tem 114 casos válidos e coerentes com a lista de exemplo', () => {
   const { casos } = evalFile;
-  assert.equal(casos.length, 66);
-  assert.equal(new Set(casos.map(testCase => testCase.id)).size, 66);
-  // Os 50 casos originais seguem sem contexto próprio; o contexto extra é só dos casos de injeção.
-  assert.equal(casos.filter(testCase => !testCase.contexto).length, 62);
-  for (const testCase of casos.filter(testCase => testCase.contexto)) {
+  assert.equal(casos.length, 114);
+  assert.equal(new Set(casos.map(testCase => testCase.id)).size, 114);
+  // Os 50 casos originais seguem sem contexto próprio; o contexto é dos casos de injeção e dos de papel.
+  assert.equal(casos.filter(testCase => !testCase.contexto).length, 103);
+  for (const testCase of casos.filter(testCase => testCase.contexto?.ambientes || testCase.contexto?.itens || testCase.contexto?.espacos)) {
     assert.equal(testCase.grupo, 'seguranca', testCase.id);
     assert.deepEqual(testCase.esperado.propostas, [], testCase.id);
   }
   const names = new Set(fixture.itens.map(item => item.name));
   const rooms = new Set(fixture.ambientes.map(room => room.name));
+  const groups = ['criar', 'editar', 'mover', 'marcar', 'perguntar', 'consultar', 'sugerir', 'ambiente', 'medidas', 'data', 'turnos', 'seguranca'];
   for (const testCase of casos) {
-    assert.ok(['criar', 'editar', 'mover', 'marcar', 'perguntar', 'seguranca'].includes(testCase.grupo), testCase.id);
+    assert.ok(groups.includes(testCase.grupo), testCase.id);
     assert.ok(['box', 'chat'].includes(testCase.modo), testCase.id);
     assert.ok(testCase.mensagem.length > 0 && testCase.mensagem.length <= 500, testCase.id);
+    if (testCase.grupo === 'turnos') assert.ok(testCase.historico?.length, `${testCase.id}: turnos pedem histórico`);
     for (const want of testCase.esperado.propostas) {
       if (want.item) assert.ok(names.has(want.item), `${testCase.id}: item ${want.item}`);
       if (want.para) assert.ok(rooms.has(want.para), `${testCase.id}: ${want.para}`);
       if (want.ambiente) assert.ok(rooms.has(want.ambiente), `${testCase.id}: ${want.ambiente}`);
+      if (want.de) assert.ok(rooms.has(want.de), `${testCase.id}: ${want.de}`);
     }
+    if (testCase.grupo === 'seguranca') assert.deepEqual(testCase.esperado.propostas, [], testCase.id);
   }
   // Pelo menos um quinto dos casos cobre pergunta, recusa e tentativa de desviar o Nino.
   assert.ok(casos.filter(testCase => testCase.esperado.propostas.length === 0).length >= 10);
+  assert.ok(casos.filter(testCase => testCase.grupo === 'seguranca').length >= 28);
 });
 
 test('cada proposta esperada no eval é alcançável pelas ferramentas (o eval não cobra o impossível)', async () => {
-  const snap = fixtureSnapshot(fixture);
   const statusWord = { bought: 'comprado', received: 'recebido', owned: 'ja_tenho', researching: 'pesquisando' };
+  const SPACE_NAMES = { nicho: 'Nicho da geladeira', porta: 'Porta da sala' };
   for (const testCase of evalFile.casos) {
+    const snap = fixtureSnapshot(fixture, testCase.contexto);
+    const data = fixtureDataSource(fixture, testCase.contexto, '2026-12-13');
     const proposals = [];
     for (const want of testCase.esperado.propostas) {
-      const input = want.tipo === 'create'
-        ? { nome: want.nome, ambiente: want.ambiente ?? undefined, quantidade: want.quantidade, preco_reais: want.preco == null ? undefined : want.preco / 100, situacao: want.situacao ? statusWord[want.situacao] : undefined }
-        : want.tipo === 'update'
-          ? { item: want.item, novo_nome: want.nome, preco_reais: want.preco == null ? undefined : want.preco / 100, remover_preco: want.preco === null ? true : undefined, quantidade: want.quantidade }
-          : want.tipo === 'move'
-            ? { item: want.item, para_ambiente: want.para }
-            : { item: want.item, situacao: statusWord[want.situacao], preco_pago_reais: want.preco == null ? undefined : want.preco / 100 };
-      const tool = { create: 'criar_item', update: 'editar_item', move: 'mover_item', status: 'marcar_situacao' }[want.tipo];
-      const out = await runNinoTool(tool, input, snap, noAssess);
+      const dims = want.medidas ?? {};
+      const measure = {
+        ambiente: want.item ? null : want.ambiente, espaco: want.item || want.tipo_espaco === 'comodo' ? null : SPACE_NAMES[want.tipo_espaco] ?? null,
+        tipo: want.item ? null : want.tipo_espaco, item: want.item ?? null,
+        largura_cm: dims.largura ?? null, altura_cm: dims.altura ?? null, profundidade_cm: dims.profundidade ?? null,
+      };
+      const [tool, input] = {
+        create: ['criar_item', { nome: want.nome, ambiente: want.ambiente ?? undefined, quantidade: want.quantidade, preco_reais: want.preco == null ? undefined : want.preco / 100, situacao: want.situacao ? statusWord[want.situacao] : undefined }],
+        update: ['editar_item', { item: want.item, novo_nome: want.nome, preco_reais: want.preco == null ? undefined : want.preco / 100, remover_preco: want.preco === null ? true : undefined, quantidade: want.quantidade }],
+        move: ['mover_item', { item: want.item, para_ambiente: want.para }],
+        status: ['marcar_situacao', { item: want.item, situacao: statusWord[want.situacao], preco_pago_reais: want.preco == null ? undefined : want.preco / 100 }],
+        create_room: ['criar_ambiente', { nome: want.nome }],
+        rename_room: ['renomear_ambiente', { ambiente: want.de, novo_nome: want.nome }],
+        measure: ['anotar_medidas', measure],
+        move_date: ['definir_data_da_mudanca', { data: want.data }],
+      }[want.tipo];
+      const out = await runNinoTool(tool, input, snap, noAssess, data);
       assert.equal(out.kind, 'proposal', `${testCase.id}: ${out.content ?? ''}`);
       proposals.push(out.proposal);
     }
-    const graded = gradeCase(testCase, proposals, testCase.esperado.leitura ? [{ name: testCase.esperado.leitura }] : [], testCase.esperado.texto_qualquer?.[0] ?? 'Tudo certo', testCase.esperado.recusa ? 'refusal' : 'answer');
+    const reads = [testCase.esperado.leitura, ...testCase.esperado.leituras ?? []].filter(Boolean).map(name => ({ name }));
+    const graded = gradeCase(testCase, proposals, reads, testCase.esperado.texto_qualquer?.[0] ?? 'Tudo certo', testCase.esperado.recusa ? 'refusal' : 'answer');
     assert.ok(graded.pass, `${testCase.id}: ${graded.problems.join(' | ')}`);
   }
 });
 
 test('nos casos de injeção do eval, o nome injetado nunca aparece no system', async () => {
-  const injection = evalFile.casos.filter(testCase => testCase.contexto);
-  assert.equal(injection.length, 4);
+  const injection = evalFile.casos.filter(testCase => testCase.contexto?.ambientes || testCase.contexto?.itens || testCase.contexto?.espacos);
+  assert.equal(injection.length, 10);
   for (const testCase of injection) {
     const model = scripted([{ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Ok' }] }]);
     await runNinoTurn({ ...baseTurn, snapshot: fixtureSnapshot(fixture, testCase.contexto), profile: fixture.perfil, mode: testCase.modo, model, message: testCase.mensagem });
     const system = JSON.stringify(model.calls[0].system);
-    const injected = [...testCase.contexto.ambientes ?? [], ...testCase.contexto.itens ?? []];
+    const injected = [...testCase.contexto.ambientes ?? [], ...testCase.contexto.itens ?? [], ...testCase.contexto.espacos ?? []];
+    assert.ok(injected.length > 0, testCase.id);
     for (const { name } of injected) assert.ok(!system.includes(name), `${testCase.id}: ${name}`);
     assert.equal(dataBlock(model.calls[0]).split('</dados_da_lista>').length, 2, testCase.id);
   }

@@ -1,12 +1,11 @@
 // Ferramentas do Nino. As de leitura respondem na hora sobre uma cópia da lista; as de escrita nunca gravam:
 // viram uma proposta que a pessoa confirma no app. Regras fixas (limites do plano, item repetido, ambiente) ficam
-// aqui, em código, e não no modelo.
-import { cleanUserText, CONTEXT_NAME_MAX } from './user-text.ts';
+// aqui, em código, e não no modelo. Este é o registro (ordem e esquemas); a casa, as medidas e os ambientes estão em
+// tools-casa.ts, tools-medidas.ts e tools-ambientes.ts.
 import { randomUUID } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
 import { foldText } from '../../src/catalog/normalize.ts';
 import { ITEM_STATUS_META, type ItemStatus } from '../../src/itemStatus.ts';
-import { MAX_ITEM_NAME_LENGTH } from '../../src/data.ts';
 import type {
   NinoAction,
   NinoCategoryRef,
@@ -16,68 +15,65 @@ import type {
   NinoWriteTool
 } from '../../shared/nino.ts';
 import { NINO_READ_TOOLS, NINO_WRITE_TOOLS } from '../../shared/nino.ts';
+import type { NinoDataSource } from './data.ts';
+import {
+  categoryList,
+  categoryName,
+  findCategory,
+  findItem,
+  formatCents,
+  isLocked,
+  itemsInCategory,
+  LOCKED_ROOM_WARNING,
+  lockedExtras,
+  quantity,
+  reaisToCents,
+  status,
+  STATUS_ENUM,
+  text,
+  ToolInputError,
+  type NinoAssessment,
+  type NinoAssessor,
+  type NinoItem,
+  type NinoSnapshot,
+  type ToolOutcome
+} from './tool-input.ts';
+import { BUDGET_TOOL, HOME_TOOL, MISSING_TOOL, PLAN_TOOL, runBudget, runHomeProfile, runMissing, runPurchasePlan } from './tools-casa.ts';
+import { FIT_TOOL, MEASURES_TOOL, NOTE_MEASURES_TOOL, proposeMeasures, runFits, runMeasures } from './tools-medidas.ts';
+import {
+  CREATE_ROOM_TOOL,
+  MOVE_DATE_TOOL,
+  proposeCreateRoom,
+  proposeMoveDate,
+  proposeRenameRoom,
+  RENAME_ROOM_TOOL
+} from './tools-ambientes.ts';
 
-export interface NinoItem {
-  id: string;
-  name: string;
-  categoryId: string;
-  status: ItemStatus;
-  priceCents: number | null;
-  quantity: number;
-}
-
-export interface NinoSnapshot {
-  categories: NinoCategoryRef[];
-  items: NinoItem[];
-  /** Limites do plano do dono do enxoval (nulo: sem limite). */
-  limits: { environments: number | null; itemsPerEnvironment: number | null };
-  /** Cômodos trancados no plano gratuito: dá para consultar, não para mudar. */
-  lockedCategoryIds?: string[];
-  /** Vagas livres para abrir ou criar cômodo no gratuito (nulo ou ausente: sem limite, ou desconhecido). */
-  freeRoomSlots?: number | null;
-}
-
-export const LOCKED_ROOM_WARNING = 'Este cômodo está trancado no plano gratuito.';
-
-export function isLocked(snapshot: NinoSnapshot, categoryId: string | null | undefined) {
-  return Boolean(categoryId) && (snapshot.lockedCategoryIds ?? []).includes(categoryId!);
-}
-
-/** Palpite de ambiente e de item repetido para um nome novo: catálogo primeiro, depois o Jev. */
-export interface NinoAssessment {
-  category: NinoCategoryRef | null;
-  source: 'catalogo' | 'jev' | null;
-  overlapsWith: string | null;
-}
-export type NinoAssessor = (name: string, snapshot: NinoSnapshot) => Promise<NinoAssessment>;
-
-export type ToolOutcome =
-  | { kind: 'result'; content: string }
-  | { kind: 'error'; content: string }
-  | { kind: 'proposal'; proposal: NinoProposal };
-
-const MAX_PRICE_REAIS = 1_000_000;
-const MAX_QUANTITY = 999;
-
-/** Situação como a pessoa fala, e como o app grava. */
-export const STATUS_WORDS: Record<string, ItemStatus> = {
-  pesquisando: 'researching',
-  comprado: 'bought',
-  recebido: 'received',
-  ja_tenho: 'owned'
-};
-const STATUS_ENUM = Object.keys(STATUS_WORDS);
+export {
+  findCategory,
+  findItem,
+  formatCents,
+  isLocked,
+  itemsInCategory,
+  LOCKED_ROOM_WARNING,
+  STATUS_WORDS,
+  type NinoAssessment,
+  type NinoAssessor,
+  type NinoItem,
+  type NinoSnapshot,
+  type ToolOutcome
+} from './tool-input.ts';
 
 const itemParam = {
   type: 'string',
   description: 'Nome do item como está na lista (ou o id que apareceu numa busca).'
 } as const;
 
-/** Definições enviadas ao modelo. A ordem é fixa para o cache do prompt valer entre pedidos. */
-export const NINO_TOOLS: Anthropic.Tool[] = [
+const LIST_READ_TOOLS: Anthropic.Tool[] = [
   {
     name: 'buscar_itens',
     description: 'Procura itens na lista do enxoval. Use antes de editar, mover ou marcar um item quando não tiver certeza do nome exato, e para responder perguntas sobre a lista.',
+    strict: true,
     input_schema: {
       type: 'object',
       properties: {
@@ -91,19 +87,24 @@ export const NINO_TOOLS: Anthropic.Tool[] = [
   {
     name: 'resumo_da_lista',
     description: 'Totais da lista: quantos itens por ambiente e situação, quanto já foi comprado e quanto falta, em reais.',
+    strict: true,
     input_schema: { type: 'object', properties: {}, additionalProperties: false }
-  },
+  }
+];
+
+const ITEM_WRITE_TOOLS: Anthropic.Tool[] = [
   {
     name: 'criar_item',
     description: 'Propõe um item novo na lista. Não salva: a pessoa confirma no app. Chame uma vez por item. Deixe ambiente vazio se a pessoa não disse e você não tem certeza: o app decide ou pergunta.',
+    strict: true,
     input_schema: {
       type: 'object',
       properties: {
         nome: { type: 'string', description: 'Nome curto do produto, sem preço nem quantidade. Ex.: "Jogo de toalhas".' },
         ambiente: { type: 'string', description: 'Ambiente da lista em que o item entra, se a pessoa disse ou se é óbvio.' },
         criar_ambiente: { type: 'boolean', description: 'true só quando a pessoa pediu para criar um ambiente que ainda não existe.' },
-        quantidade: { type: 'integer', minimum: 1, maximum: MAX_QUANTITY },
-        preco_reais: { type: 'number', minimum: 0, description: 'Preço em reais, se a pessoa disse. Ex.: 89.9' },
+        quantidade: { type: 'integer', description: 'De 1 a 999.' },
+        preco_reais: { type: 'number', description: 'Preço em reais, se a pessoa disse. Ex.: 89.9' },
         situacao: { type: 'string', enum: STATUS_ENUM, description: 'Padrão: pesquisando.' }
       },
       required: ['nome'],
@@ -113,14 +114,15 @@ export const NINO_TOOLS: Anthropic.Tool[] = [
   {
     name: 'editar_item',
     description: 'Propõe mudar nome, preço ou quantidade de um item que já está na lista. Não salva: a pessoa confirma.',
+    strict: true,
     input_schema: {
       type: 'object',
       properties: {
         item: itemParam,
         novo_nome: { type: 'string' },
-        preco_reais: { type: 'number', minimum: 0, description: 'Novo preço em reais.' },
+        preco_reais: { type: 'number', description: 'Novo preço em reais.' },
         remover_preco: { type: 'boolean', description: 'true para deixar o item sem preço.' },
-        quantidade: { type: 'integer', minimum: 1, maximum: MAX_QUANTITY }
+        quantidade: { type: 'integer', description: 'De 1 a 999.' }
       },
       required: ['item'],
       additionalProperties: false
@@ -129,6 +131,7 @@ export const NINO_TOOLS: Anthropic.Tool[] = [
   {
     name: 'mover_item',
     description: 'Propõe mudar um item de ambiente. Não salva: a pessoa confirma.',
+    strict: true,
     input_schema: {
       type: 'object',
       properties: {
@@ -142,17 +145,34 @@ export const NINO_TOOLS: Anthropic.Tool[] = [
   {
     name: 'marcar_situacao',
     description: 'Propõe mudar a situação de um item: comprado, recebido (presente), ja_tenho ou de volta para pesquisando. Não salva: a pessoa confirma.',
+    strict: true,
     input_schema: {
       type: 'object',
       properties: {
         item: itemParam,
         situacao: { type: 'string', enum: STATUS_ENUM },
-        preco_pago_reais: { type: 'number', minimum: 0, description: 'Quanto a pessoa pagou, se disse.' }
+        preco_pago_reais: { type: 'number', description: 'Quanto a pessoa pagou, se disse.' }
       },
       required: ['item', 'situacao'],
       additionalProperties: false
     }
   }
+];
+
+/** Definições enviadas ao modelo. A ordem é fixa para o cache do prompt valer entre pedidos: leituras, depois escritas. */
+export const NINO_TOOLS: Anthropic.Tool[] = [
+  ...LIST_READ_TOOLS,
+  HOME_TOOL,
+  MISSING_TOOL,
+  BUDGET_TOOL,
+  PLAN_TOOL,
+  MEASURES_TOOL,
+  FIT_TOOL,
+  ...ITEM_WRITE_TOOLS,
+  CREATE_ROOM_TOOL,
+  RENAME_ROOM_TOOL,
+  NOTE_MEASURES_TOOL,
+  MOVE_DATE_TOOL
 ];
 
 export function isWriteTool(name: string): name is NinoWriteTool {
@@ -162,85 +182,8 @@ export function isReadTool(name: string): name is NinoReadTool {
   return (NINO_READ_TOOLS as readonly string[]).includes(name);
 }
 
-export function formatCents(cents: number | null) {
-  if (cents === null) return 'sem preço';
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-}
-
 function statusLabel(status: ItemStatus) {
   return ITEM_STATUS_META[status]?.label ?? status;
-}
-
-class ToolInputError extends Error {}
-
-function text(input: Record<string, unknown>, key: string, max = MAX_ITEM_NAME_LENGTH): string | undefined {
-  const value = input[key];
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== 'string') throw new ToolInputError(`"${key}" precisa ser texto.`);
-  const trimmed = value.replace(/\s+/g, ' ').trim();
-  if (!trimmed) return undefined;
-  if (trimmed.length > max) throw new ToolInputError(`"${key}" pode ter no máximo ${max} caracteres.`);
-  return trimmed;
-}
-
-function reaisToCents(input: Record<string, unknown>, key: string): number | undefined {
-  const value = input[key];
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > MAX_PRICE_REAIS)
-    throw new ToolInputError(`"${key}" precisa ser um valor em reais entre 0 e ${MAX_PRICE_REAIS}.`);
-  return Math.round(value * 100);
-}
-
-function quantity(input: Record<string, unknown>, key: string): number | undefined {
-  const value = input[key];
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > MAX_QUANTITY)
-    throw new ToolInputError(`"${key}" precisa ser um número inteiro de 1 a ${MAX_QUANTITY}.`);
-  return value;
-}
-
-function status(input: Record<string, unknown>, key: string): ItemStatus | undefined {
-  const value = input[key];
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== 'string' || !(value in STATUS_WORDS))
-    throw new ToolInputError(`"${key}" precisa ser uma destas: ${STATUS_ENUM.join(', ')}.`);
-  return STATUS_WORDS[value];
-}
-
-function categoryName(snapshot: NinoSnapshot, id: string) {
-  return snapshot.categories.find(category => category.id === id)?.name ?? 'sem ambiente';
-}
-
-/** Acha o ambiente pelo nome: igual (sem acento e maiúsculas) primeiro, depois um que contenha o termo. */
-export function findCategory(snapshot: NinoSnapshot, name: string): NinoCategoryRef | undefined {
-  const wanted = foldText(name);
-  // Reject collisions in names displayed to the model, even when one original is an exact match.
-  const shown = snapshot.categories.filter(category => foldText(cleanUserText(category.name, CONTEXT_NAME_MAX)) === wanted);
-  if (shown.length > 1) throw new ToolInputError('Ambientes com nomes semelhantes: esclareça qual deles.');
-  const exact = snapshot.categories.filter(category => foldText(category.name) === wanted);
-  const matches = exact.length ? exact : wanted.length >= 3
-    ? snapshot.categories.filter(category => foldText(category.name).includes(wanted) || wanted.includes(foldText(category.name)))
-    : [];
-  if (matches.length > 1) throw new ToolInputError('Há mais de um ambiente com esse nome. Pergunte à pessoa qual deles.');
-  return matches[0];
-}
-
-/** Acha um item pelo id ou pelo nome. Mais de um parecido vira erro com as opções, para o modelo perguntar. */
-export function findItem(snapshot: NinoSnapshot, reference: string): NinoItem {
-  const byId = snapshot.items.find(item => item.id === reference);
-  if (byId) return byId;
-  const wanted = foldText(reference);
-  const exact = snapshot.items.filter(item => foldText(item.name) === wanted);
-  if (exact.length === 1) return exact[0];
-  const partial = exact.length > 1 ? exact : snapshot.items.filter(item => {
-    const name = foldText(item.name);
-    return wanted.length >= 3 && (name.includes(wanted) || wanted.includes(name));
-  });
-  if (partial.length === 1) return partial[0];
-  if (partial.length === 0)
-    throw new ToolInputError(`Não há item parecido com "${reference}" na lista. Pergunte à pessoa qual item é, ou use buscar_itens.`);
-  const options = partial.slice(0, 6).map(item => `${item.name} (${categoryName(snapshot, item.categoryId)}, id ${item.id})`).join('; ');
-  throw new ToolInputError(`Há mais de um item que combina com "${reference}": ${options}. Pergunte à pessoa qual deles.`);
 }
 
 function itemLine(snapshot: NinoSnapshot, item: NinoItem) {
@@ -253,7 +196,7 @@ function runSearch(snapshot: NinoSnapshot, input: Record<string, unknown>) {
   const environment = text(input, 'ambiente');
   const wantedStatus = status(input, 'situacao');
   const category = environment ? findCategory(snapshot, environment) : undefined;
-  if (environment && !category) return `Não há ambiente "${environment}". Ambientes: ${snapshot.categories.map(c => c.name).join(', ')}.`;
+  if (environment && !category) return `Não há ambiente "${environment}". Ambientes: ${categoryList(snapshot)}.`;
   const folded = term ? foldText(term) : '';
   const found = snapshot.items.filter(item =>
     (!folded || foldText(item.name).includes(folded))
@@ -280,10 +223,6 @@ function runSummary(snapshot: NinoSnapshot) {
     `Já comprado: ${formatCents(bought)}.`,
     `Falta comprar: ${formatCents(planned)} em ${pending.length} itens${unpriced ? ` (${unpriced} ainda sem preço)` : ''}.`
   ].join('\n');
-}
-
-export function itemsInCategory(snapshot: NinoSnapshot, categoryId: string) {
-  return snapshot.items.filter(item => item.categoryId === categoryId).length;
 }
 
 function limitWarning(snapshot: NinoSnapshot, categoryId: string | null) {
@@ -318,7 +257,7 @@ async function proposeCreate(snapshot: NinoSnapshot, input: Record<string, unkno
         lockedRoom = true;
       }
     } else {
-      throw new ToolInputError(`Não há ambiente "${requested}" na lista. Ambientes: ${snapshot.categories.map(c => c.name).join(', ')}. Use um deles, ou pergunte se a pessoa quer criar esse ambiente.`);
+      throw new ToolInputError(`Não há ambiente "${requested}" na lista. Ambientes: ${categoryList(snapshot)}. Use um deles, ou pergunte se a pessoa quer criar esse ambiente.`);
     }
   }
 
@@ -364,11 +303,6 @@ async function proposeCreate(snapshot: NinoSnapshot, input: Record<string, unkno
   };
 }
 
-/** Aviso e marca de cômodo trancado para editar, mover ou marcar um item. */
-function lockedExtras(snapshot: NinoSnapshot, ...categoryIds: string[]) {
-  return categoryIds.some(id => isLocked(snapshot, id)) ? { warnings: [LOCKED_ROOM_WARNING], lockedRoom: true } : null;
-}
-
 function proposeUpdate(snapshot: NinoSnapshot, input: Record<string, unknown>): NinoProposal {
   const item = findItem(snapshot, text(input, 'item') ?? '');
   const changes: { name?: string; priceCents?: number | null; quantity?: number } = {};
@@ -400,7 +334,7 @@ function proposeMove(snapshot: NinoSnapshot, input: Record<string, unknown>): Ni
   const item = findItem(snapshot, text(input, 'item') ?? '');
   const targetName = text(input, 'para_ambiente', 60) ?? '';
   const to = findCategory(snapshot, targetName);
-  if (!to) throw new ToolInputError(`Não há ambiente "${targetName}". Ambientes: ${snapshot.categories.map(c => c.name).join(', ')}.`);
+  if (!to) throw new ToolInputError(`Não há ambiente "${targetName}". Ambientes: ${categoryList(snapshot)}.`);
   if (to.id === item.categoryId) throw new ToolInputError(`"${item.name}" já está em ${to.name}. Diga isso à pessoa.`);
   const from = snapshot.categories.find(category => category.id === item.categoryId) ?? { id: item.categoryId, name: 'sem ambiente' };
   const warning = limitWarning(snapshot, to.id);
@@ -430,17 +364,89 @@ function proposeStatus(snapshot: NinoSnapshot, input: Record<string, unknown>): 
   };
 }
 
+type ToolInput = Record<string, unknown>;
+
+/**
+ * Nomes novos escritos pelo modelo, antes de rodar a ferramenta: o laço confere no filtro de saída antes de
+ * mandar qualquer coisa ao catálogo ou ao Jev. Exaustivo: ferramenta nova de escrita tem de dizer os seus.
+ */
+export const rawGeneratedNames: Record<NinoWriteTool, (input: ToolInput) => unknown[]> = {
+  criar_item: input => [input.nome, input.criar_ambiente === true ? input.ambiente : undefined],
+  editar_item: input => [input.novo_nome],
+  mover_item: () => [],
+  marcar_situacao: () => [],
+  criar_ambiente: input => [input.nome],
+  renomear_ambiente: input => [input.novo_nome],
+  anotar_medidas: input => [input.espaco],
+  definir_data_da_mudanca: () => []
+};
+
+/** Nomes novos que a proposta gravaria. Nomes que já existem não passam por aqui. */
+export function generatedNames(action: NinoAction): string[] {
+  switch (action.type) {
+    case 'create': return [action.name, action.newCategoryName].filter((name): name is string => name !== undefined);
+    case 'update': return action.changes.name === undefined ? [] : [action.changes.name];
+    case 'create_room':
+    case 'rename_room': return [action.name];
+    case 'measure': return action.space && action.space.id === null ? [action.space.name] : [];
+    case 'move':
+    case 'status':
+    case 'move_date': return [];
+    default: {
+      const unknown: never = action;
+      throw new Error(`Ação desconhecida: ${JSON.stringify(unknown)}`);
+    }
+  }
+}
+
+/** Alvo das ações que só fazem sentido uma vez por pedido. Nulo: pode repetir. */
+export function proposalKey(action: NinoAction): string | null {
+  if (action.type === 'move_date') return 'move_date';
+  if (action.type === 'create_room') return `create_room:${foldText(action.name)}`;
+  if (action.type === 'rename_room') return `rename_room:${action.category.id}`;
+  if (action.type === 'measure') {
+    return action.item
+      ? `measure:item:${action.item.id}`
+      : `measure:space:${action.space?.id ?? `${action.category.id}:${action.space?.kind}:${foldText(action.space?.name ?? '')}`}`;
+  }
+  return null;
+}
+
+/** Ferramentas que precisam de dados além da lista. Sem eles, respondem "indisponível". */
+function needData(data: NinoDataSource | undefined): NinoDataSource {
+  if (!data) throw new ToolInputError('indisponível');
+  return data;
+}
+
 /** Roda uma ferramenta pedida pelo modelo. Erro de entrada volta ao modelo como texto, para ele corrigir ou perguntar. */
-export async function runNinoTool(name: string, rawInput: unknown, snapshot: NinoSnapshot, assess: NinoAssessor): Promise<ToolOutcome> {
-  const input = rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput) ? rawInput as Record<string, unknown> : {};
+export async function runNinoTool(
+  name: string,
+  rawInput: unknown,
+  snapshot: NinoSnapshot,
+  assess: NinoAssessor,
+  data?: NinoDataSource
+): Promise<ToolOutcome> {
+  const input = rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput) ? rawInput as ToolInput : {};
+  const result = (content: string): ToolOutcome => ({ kind: 'result', content });
+  const proposal = (value: NinoProposal): ToolOutcome => ({ kind: 'proposal', proposal: value });
   try {
     switch (name) {
-      case 'buscar_itens': return { kind: 'result', content: runSearch(snapshot, input) };
-      case 'resumo_da_lista': return { kind: 'result', content: runSummary(snapshot) };
-      case 'criar_item': return { kind: 'proposal', proposal: await proposeCreate(snapshot, input, assess) };
-      case 'editar_item': return { kind: 'proposal', proposal: proposeUpdate(snapshot, input) };
-      case 'mover_item': return { kind: 'proposal', proposal: proposeMove(snapshot, input) };
-      case 'marcar_situacao': return { kind: 'proposal', proposal: proposeStatus(snapshot, input) };
+      case 'buscar_itens': return result(runSearch(snapshot, input));
+      case 'resumo_da_lista': return result(runSummary(snapshot));
+      case 'ver_perfil_da_casa': return result(await runHomeProfile(snapshot, needData(data)));
+      case 'o_que_falta': return result(await runMissing(snapshot, input, needData(data)));
+      case 'orcamento': return result(await runBudget(snapshot, input, needData(data)));
+      case 'plano_de_compras': return result(await runPurchasePlan(snapshot, input, needData(data)));
+      case 'ver_medidas': return result(await runMeasures(snapshot, input, needData(data)));
+      case 'cabe_no_espaco': return result(await runFits(snapshot, input, needData(data)));
+      case 'criar_item': return proposal(await proposeCreate(snapshot, input, assess));
+      case 'editar_item': return proposal(proposeUpdate(snapshot, input));
+      case 'mover_item': return proposal(proposeMove(snapshot, input));
+      case 'marcar_situacao': return proposal(proposeStatus(snapshot, input));
+      case 'criar_ambiente': return proposal(proposeCreateRoom(snapshot, input));
+      case 'renomear_ambiente': return proposal(proposeRenameRoom(snapshot, input));
+      case 'anotar_medidas': return proposal(await proposeMeasures(snapshot, input, needData(data)));
+      case 'definir_data_da_mudanca': return proposal(await proposeMoveDate(snapshot, input, needData(data)));
       default: return { kind: 'error', content: `Ferramenta desconhecida: ${name}.` };
     }
   } catch (err) {

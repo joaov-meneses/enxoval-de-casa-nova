@@ -552,9 +552,10 @@ export function renameCategory(
     },
   );
 }
-export function deleteCategory(enxovalId: string, categoryId: string) {
+/** `onlyIfEmpty`: o servidor recusa (409) se o ambiente já tiver item. */
+export function deleteCategory(enxovalId: string, categoryId: string, options: { onlyIfEmpty?: boolean } = {}) {
   return request<void>(
-    `/api/categories/${encodeURIComponent(categoryId)}?enxovalId=${encodeURIComponent(enxovalId)}`,
+    `/api/categories/${encodeURIComponent(categoryId)}?enxovalId=${encodeURIComponent(enxovalId)}${options.onlyIfEmpty ? "&onlyIfEmpty=1" : ""}`,
     { method: "DELETE" },
   );
 }

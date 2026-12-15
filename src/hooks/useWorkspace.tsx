@@ -49,6 +49,9 @@ syncBilling,
 updateEnxoval as updateEnxovalRequest,
 updateItem as updateItemRequest,
 } from "../api";
+import { fetchFit } from "../fit/api";
+import { removeSpace, saveItemMeasurement, saveSpace } from "../fit/store";
+import { applyNinoAction } from "../nino/applyProposal";
 import { ItemRow } from "../components/ItemRow";
 import { LockedItemRow } from "../components/LockedRooms";
 import { lockedIds, lockedRoomError, openLockedRoomPaywall } from "../lockedRooms";
@@ -65,7 +68,6 @@ DEFAULT_ITEM_STATUS,
 activeItems,
 discountApplies,
 doneItems,
-ITEM_STATUS_META,
 isDoneStatus,
 isItemStatus,
 isPendingStatus,
@@ -1839,50 +1841,48 @@ export function useWorkspace() {
    * ambiente em aberto. Devolve a frase do que foi feito.
    */
   const applyNinoProposal = async (proposal: NinoProposal, mode: NinoMode, categoryId?: string) => {
-    const { action } = proposal;
     const track = (outcome: "confirmed" | "undone" | "failed") =>
       analytics.capture("nino_action", { tool: proposal.tool, outcome, mode });
     try {
-      let done: string;
-      let undo: () => Promise<void>;
-      if (action.type === "create") {
-        const created = await addItemReturningItem(
-          action.name,
-          categoryId ?? action.category?.id,
-          categoryId || action.category ? undefined : action.newCategoryName,
-          { priceCents: action.priceCents, quantity: action.quantity, discountCents: 0, link: "", description: "", status: action.status },
-        );
-        const where = categories.find((category) => category.id === created.categoryId)?.name ?? action.newCategoryName;
-        done = where ? `${created.name} entrou em ${where}.` : `${created.name} entrou na lista.`;
-        undo = async () => {
-          await deleteItemRequest(created.id);
-          setItems((current) => current.filter((item) => item.id !== created.id));
-        };
-      } else {
-        const previous = items.find((item) => item.id === action.itemId);
-        if (!previous) throw new Error(`${action.itemName} não está mais na lista.`);
-        if (action.type === "update") {
-          await updateItem(previous.id, action.changes);
-          const back: Partial<EnxovalItem> = {};
-          if (action.changes.name !== undefined) back.name = previous.name;
-          if ("priceCents" in action.changes) back.priceCents = previous.priceCents;
-          if (action.changes.quantity !== undefined) back.quantity = previous.quantity;
-          done = `${action.changes.name ?? previous.name} foi atualizado.`;
-          undo = () => updateItem(previous.id, back);
-        } else if (action.type === "move") {
-          await updateItem(previous.id, { categoryId: action.to.id });
-          done = `${previous.name} foi para ${action.to.name}.`;
-          undo = () => updateItem(previous.id, { categoryId: previous.categoryId });
-        } else {
-          const changes: Partial<EnxovalItem> = { status: action.status };
-          if (action.priceCents !== undefined) changes.priceCents = action.priceCents;
-          await updateItem(previous.id, changes);
-          const back: Partial<EnxovalItem> = { status: previous.status };
-          if (action.priceCents !== undefined) back.priceCents = previous.priceCents;
-          done = `${previous.name} ficou como ${ITEM_STATUS_META[action.status].label.toLowerCase()}.`;
-          undo = () => updateItem(previous.id, back);
-        }
-      }
+      if (!activeEnxoval) throw new Error("Selecione um enxoval antes.");
+      const enxovalId = activeEnxoval.id;
+      const { text: done, undo } = await applyNinoAction(proposal.action, {
+        items,
+        categories,
+        moveDate: activeEnxoval.moveDate,
+        addItem: addItemReturningItem,
+        removeItem: async (itemId) => {
+          await deleteItemRequest(itemId);
+          setItems((current) => current.filter((item) => item.id !== itemId));
+        },
+        updateItem,
+        createCategory: async (name) => {
+          const category = await createCategoryRequest(enxovalId, name);
+          setCategories((current) =>
+            [...current.filter((existing) => existing.id !== category.id), category].sort(
+              (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name),
+            ),
+          );
+          return category;
+        },
+        deleteEmptyCategory: async (deletedId) => {
+          await deleteCategoryRequest(enxovalId, deletedId, { onlyIfEmpty: true });
+          setCategories((current) => current.filter((category) => category.id !== deletedId));
+          setActiveCategoryId((current) => (current === deletedId ? "" : current));
+        },
+        renameCategory: async (categoryIdToRename, name) => {
+          const saved = await renameCategoryRequest(enxovalId, categoryIdToRename, name);
+          setCategories((current) => current.map((category) => (category.id === saved.id ? saved : category)));
+          setItems((current) =>
+            current.map((item) => (item.categoryId === saved.id ? { ...item, category: saved.name } : item)),
+          );
+        },
+        updatePlanning,
+        loadFit: () => fetchFit(enxovalId),
+        saveSpace,
+        removeSpace,
+        saveItemMeasurement,
+      }, categoryId);
       track("confirmed");
       // O mesmo desfazer serve ao cartão do Nino e ao aviso no rodapé; só a primeira vez vale.
       let undone: Promise<void> | null = null;

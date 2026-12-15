@@ -3,7 +3,9 @@ import { ApiError, LIMIT_REACHED_EVENT, type LimitReachedDetail, rateNinoReply, 
 import * as analytics from "@/src/analytics";
 import { Button } from "@/src/components/ui/button";
 import { AlertTriangle, ArrowUp, Check, Lock, ThumbsDown, ThumbsUp, Undo2 } from "@/src/components/icons";
+import { useFitState } from "@/src/fit/store";
 import { openLockedRoomPaywall } from "@/src/lockedRooms";
+import { longDate } from "@/src/nino/labels";
 import type { EnxovalCategory } from "@/src/types";
 import {
   NINO_CONVERSATION_NOTICE,
@@ -19,6 +21,7 @@ import {
   type NinoRating,
   type NinoStatus,
 } from "@/shared/nino";
+import { formatDimensions, SPACE_KIND_LABEL } from "@/shared/fit";
 import { Dialog } from "./Dialog";
 import { Nino } from "./Nino";
 import { useKeyboardInset } from "./useKeyboardInset";
@@ -56,11 +59,11 @@ const SUGGESTIONS: Record<NinoMode, string[]> = {
   box: [
     "Comprei a geladeira por 3 mil",
     "Adiciona 2 jogos de toalha no banheiro",
-    "Move o micro-ondas para a cozinha",
+    "Anota o nicho da geladeira: 80 por 180",
   ],
   chat: [
+    "O que falta na cozinha?",
     "Quanto falta comprar?",
-    "O que já comprei para a cozinha?",
     "Ganhei um jogo de panelas",
   ],
 };
@@ -495,6 +498,49 @@ export function NinoAssistant({
   );
 }
 
+/** A linha de detalhe das ações da casa: o que muda, e o que era antes. */
+function ActionDetail({ action }: { action: NinoProposal["action"] }) {
+  const fit = useFitState();
+  if (action.type === "create_room") return <p className="nino-card-details">Ambiente novo</p>;
+  if (action.type === "rename_room") {
+    return (
+      <dl className="nino-card-change">
+        <div>
+          <dt>Antes</dt>
+          <dd>{action.category.name}</dd>
+        </div>
+        <div>
+          <dt>Depois</dt>
+          <dd>{action.name}</dd>
+        </div>
+      </dl>
+    );
+  }
+  if (action.type === "move_date") {
+    return (
+      <p className="nino-card-details">
+        <strong>{longDate(action.date)}</strong>
+        <span>antes: {action.previous ? longDate(action.previous) : "sem data"}</span>
+      </p>
+    );
+  }
+  if (action.type !== "measure") return null;
+  const previous = action.item
+    ? fit.measurements[action.item.id]
+    : fit.spaces.find((space) => space.id === action.space?.id);
+  return (
+    <p className="nino-card-details">
+      <strong>
+        {action.item
+          ? `Item · ${action.item.name}`
+          : `${SPACE_KIND_LABEL[action.space!.kind]} · ${action.space!.name}`}
+      </strong>
+      <span>{formatDimensions(action.dimensions)} (largura × altura × profundidade)</span>
+      {previous && <span>antes: {formatDimensions(previous)}</span>}
+    </p>
+  );
+}
+
 function ProposalCard({
   proposal,
   state,
@@ -517,7 +563,8 @@ function ProposalCard({
 }) {
   if (!state || state.phase === "dismissed") return null;
   if (state.phase === "undone") {
-    return <p className="nino-card-note">Desfeito. A lista voltou como estava.</p>;
+    const list = ["create", "update", "move", "status"].includes(proposal.action.type);
+    return <p className="nino-card-note">{list ? "Desfeito. A lista voltou como estava." : "Desfeito. Voltou como estava."}</p>;
   }
   if (state.phase === "done") {
     return (
@@ -551,6 +598,7 @@ function ProposalCard({
             .join(" · ")}
         </p>
       )}
+      <ActionDetail action={action} />
       {proposal.warnings.map((warning) => (
         <p key={warning} className="nino-card-warning">
           <AlertTriangle size={15} aria-hidden="true" /> {warning}

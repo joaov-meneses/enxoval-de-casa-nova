@@ -6205,7 +6205,7 @@ button.price-badge:hover {
   border-radius: 999px;
 }
 .nino-modes button {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 10px;
   font: inherit;
   font-size: 14px;
@@ -6261,7 +6261,7 @@ button.price-badge:hover {
 }
 .nino-suggestions button {
   max-width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 14px;
   font: inherit;
   font-size: 13px;
@@ -6361,7 +6361,7 @@ button.price-badge:hover {
 }
 .nino-card-rooms button {
   max-width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 12px;
   font: inherit;
   font-size: 13px;
@@ -6384,6 +6384,33 @@ button.price-badge:hover {
 }
 .nino-card-actions .button {
   flex: 1 1 120px;
+  min-height: 44px;
+}
+.nino-card.is-done .button,
+.nino-confirm-all {
+  min-height: 44px;
+}
+.nino-card-details strong,
+.nino-card-details span {
+  display: block;
+}
+.nino-card-change {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 13px;
+}
+.nino-card-change > div {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 8px;
+}
+.nino-card-change dt {
+  color: color-mix(in oklab, var(--cm-bg) 30%, var(--cm-text));
+}
+.nino-card-change dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .nino-card.is-done {
   grid-template-columns: minmax(0, 1fr) auto;

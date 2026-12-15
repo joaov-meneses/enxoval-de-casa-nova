@@ -1,5 +1,5 @@
 import { appRouteTemplate } from '../appRoute';
-import { NINO_MODES, NINO_OPEN_ENTRIES, NINO_SCREENS } from '../../shared/nino.ts';
+import { NINO_ACTION_OUTCOMES, NINO_MODES, NINO_OPEN_ENTRIES, NINO_SCREENS, NINO_WRITE_TOOLS } from '../../shared/nino.ts';
 
 export type AnalyticsProperties = Record<string, string | number | boolean>;
 
@@ -65,8 +65,10 @@ export function allowedProperties(event: AnalyticsEvent, properties: AnalyticsPr
     const position = ['header', 'navigation', 'hero', 'pricing', 'footer_cta', 'footer'].includes(String(properties.position)) ? properties.position : undefined;
     return action && position ? { action, position } : {};
   }
-  if (event === 'nino_opened') {
-    const allowed: Record<string, readonly unknown[]> = { entry: NINO_OPEN_ENTRIES, mode: NINO_MODES, screen: NINO_SCREENS };
+  if (event === 'nino_opened' || event === 'nino_action') {
+    const allowed: Record<string, readonly unknown[]> = event === 'nino_opened'
+      ? { entry: NINO_OPEN_ENTRIES, mode: NINO_MODES, screen: NINO_SCREENS }
+      : { tool: NINO_WRITE_TOOLS, outcome: NINO_ACTION_OUTCOMES, mode: NINO_MODES };
     return Object.fromEntries(Object.entries(allowed).flatMap(([key, values]) =>
       values.includes(properties[key]) ? [[key, properties[key]]] : []));
   }

@@ -19,9 +19,13 @@ import type {
 } from '../../shared/nino.ts';
 import { NINO_MAX_HISTORY, NINO_SCREEN_LABELS } from '../../shared/nino.ts';
 import { buildNinoContext, CONTEXT_ITEM_LIMIT, sanitizeSnapshot, type NinoScreenContext } from './context.ts';
+import type { NinoDataSource } from './data.ts';
 import {
+  generatedNames,
   isWriteTool,
   NINO_TOOLS,
+  proposalKey,
+  rawGeneratedNames,
   runNinoTool,
   type NinoAssessor,
   type NinoSnapshot
@@ -144,6 +148,8 @@ export interface NinoTurnInput {
   message: string;
   mode: NinoMode;
   assess: NinoAssessor;
+  /** Dados da casa lidos sob demanda (planejamento e medidas). Sem eles, essas ferramentas respondem "indisponível". */
+  data?: NinoDataSource;
   /** AAAA-MM-DD de hoje no fuso da pessoa. */
   today: string;
   /** Tela aberta no app. Não passa pelo portão nem pelo histórico. */
@@ -178,7 +184,7 @@ export class NinoTurnError extends Error {
 
 const LOCKED_NOTE = 'Ambientes com "trancado": true estão no plano gratuito: dá para consultar, mas mudanças neles só valem abrindo todos os cômodos. Se a pessoa pedir uma mudança num deles, proponha mesmo assim: o app avisa e mostra como abrir.';
 
-const FALLBACK_REFUSAL = 'Esse pedido eu não consigo fazer. Posso ajudar com a sua lista: criar, editar, mover ou marcar itens.';
+const FALLBACK_REFUSAL = 'Esse pedido eu não consigo fazer. Posso ajudar com a sua lista, os ambientes, as medidas e o planejamento da mudança.';
 const FALLBACK_EMPTY = 'Não entendi bem. Pode me dizer de outro jeito? Por exemplo: "adiciona jogo de panelas na cozinha".';
 const FALLBACK_CONFIRM = 'Confere antes de eu salvar?';
 
@@ -260,6 +266,7 @@ async function runLoop(input: NinoTurnInput, usage: NinoUsage): Promise<LoopResu
     }
   ];
 
+  const proposed = new Set<string>();
   for (let call = 0; call < MAX_MODEL_CALLS; call += 1) {
     const response = await input.model.create({
       model: modelId,
@@ -298,23 +305,27 @@ async function runLoop(input: NinoTurnInput, usage: NinoUsage): Promise<LoopResu
     for (const use of toolUses) {
       tools.push({ name: use.name, input: use.input });
       if (isWriteTool(use.name) && proposals.length >= MAX_PROPOSALS) {
-        results.push({ type: 'tool_result', tool_use_id: use.id, content: `Limite de ${MAX_PROPOSALS} itens por pedido.`, is_error: true });
+        results.push({ type: 'tool_result', tool_use_id: use.id, content: `Limite de ${MAX_PROPOSALS} propostas por pedido.`, is_error: true });
         continue;
       }
       // Verifique novos nomes antes de encaminhar o item ao catalogo ou ao Jev.
       const raw = use.input && typeof use.input === 'object' && !Array.isArray(use.input) ? use.input as Record<string, unknown> : {};
-      const names = use.name === 'criar_item' ? [raw.nome, raw.criar_ambiente === true ? raw.ambiente : undefined] : use.name === 'editar_item' ? [raw.novo_nome] : [];
+      const names = isWriteTool(use.name) ? rawGeneratedNames[use.name](raw) : [];
       if (names.some(name => typeof name === 'string' && !inspectNinoOutput(name))) {
         return { text: FALLBACK_REFUSAL, proposals: [], outcome: 'refusal', tools, usage, result: 'recusa', blockReason: 'saida_insegura' };
       }
-      const outcome = await runNinoTool(use.name, use.input, input.snapshot, input.assess);
+      const outcome = await runNinoTool(use.name, use.input, input.snapshot, input.assess, input.data);
       if (outcome.kind === 'proposal') {
         // Examine somente nomes novos produzidos pelo modelo; nomes existentes permanecem intactos.
-        const action = outcome.proposal.action;
-        const generatedNames = action.type === 'create' ? [action.name, action.newCategoryName] : action.type === 'update' ? [action.changes.name] : [];
-        if (generatedNames.some(name => name !== undefined && !inspectNinoOutput(name))) {
+        if (generatedNames(outcome.proposal.action).some(name => !inspectNinoOutput(name))) {
           return { text: FALLBACK_REFUSAL, proposals: [], outcome: 'refusal', tools, usage, result: 'recusa', blockReason: 'saida_insegura' };
         }
+        const key = proposalKey(outcome.proposal.action);
+        if (key && proposed.has(key)) {
+          results.push({ type: 'tool_result', tool_use_id: use.id, content: toolData('Já há uma proposta para isso neste pedido.'), is_error: true });
+          continue;
+        }
+        if (key) proposed.add(key);
         proposals.push(outcome.proposal);
         results.push({ type: 'tool_result', tool_use_id: use.id, content: toolData(`Proposta mostrada à pessoa: ${outcome.proposal.summary}.`) });
       } else {

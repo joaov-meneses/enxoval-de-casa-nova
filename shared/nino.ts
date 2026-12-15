@@ -1,17 +1,44 @@
 // Contrato do Nino entre servidor e app. O servidor só propõe: quem grava é o app, pelas rotas de sempre,
 // depois que a pessoa confirma. Assim os limites do plano, as validações e o desfazer valem igual para o Nino.
+//
+// Parâmetros de cada ferramenta (os esquemas estão em server/nino/tools*.ts; o replay dos evals é escrito contra eles):
+//   buscar_itens             {termo?, ambiente?, situacao?}
+//   resumo_da_lista          {}
+//   ver_perfil_da_casa       {}
+//   o_que_falta              {ambiente?}
+//   orcamento                {ambiente?}
+//   plano_de_compras         {periodo?: antes_da_mudanca | primeira_semana | primeiro_mes | meses_2_e_3 |
+//                             meses_4_a_6 | depois_de_6_meses | esta_semana}
+//   ver_medidas              {ambiente?}
+//   cabe_no_espaco           {item, espaco?}
+//   criar_item               {nome, ambiente?, criar_ambiente?, quantidade?, preco_reais?, situacao?}
+//   editar_item              {item, novo_nome?, preco_reais?, remover_preco?, quantidade?}
+//   mover_item               {item, para_ambiente}
+//   marcar_situacao          {item, situacao, preco_pago_reais?}
+//   criar_ambiente           {nome}
+//   renomear_ambiente        {ambiente, novo_nome}
+//   anotar_medidas           {ambiente, espaco, tipo, item, largura_cm, altura_cm, profundidade_cm}, todos
+//                            obrigatórios e anuláveis: um alvo só (o item, ou o ambiente com tipo/espaco)
+//   definir_data_da_mudanca  {data: AAAA-MM-DD}
 import type { ItemStatus } from '../src/itemStatus.ts';
+import type { Dimensions, SpaceKind } from './fit.ts';
 import type { WorkspaceView } from './appRoute.ts';
 
 export const NINO_MODES = ['box', 'chat'] as const;
 export type NinoMode = (typeof NINO_MODES)[number];
 
-/** Ferramentas que mudam a lista. Cada uma vira uma proposta para a pessoa confirmar. */
-export const NINO_WRITE_TOOLS = ['criar_item', 'editar_item', 'mover_item', 'marcar_situacao'] as const;
+/** Ferramentas que mudam a lista ou a casa. Cada uma vira uma proposta para a pessoa confirmar. */
+export const NINO_WRITE_TOOLS = [
+  'criar_item', 'editar_item', 'mover_item', 'marcar_situacao',
+  'criar_ambiente', 'renomear_ambiente', 'anotar_medidas', 'definir_data_da_mudanca'
+] as const;
 export type NinoWriteTool = (typeof NINO_WRITE_TOOLS)[number];
 
 /** Ferramentas de leitura: o servidor responde na hora, sem mudar nada. */
-export const NINO_READ_TOOLS = ['buscar_itens', 'resumo_da_lista'] as const;
+export const NINO_READ_TOOLS = [
+  'buscar_itens', 'resumo_da_lista', 'ver_perfil_da_casa', 'o_que_falta', 'orcamento', 'plano_de_compras', 'ver_medidas',
+  'cabe_no_espaco'
+] as const;
 export type NinoReadTool = (typeof NINO_READ_TOOLS)[number];
 
 export const NINO_MAX_MESSAGE_LENGTH = 500;
@@ -111,7 +138,47 @@ export interface NinoStatusAction {
   priceCents?: number | null;
 }
 
-export type NinoAction = NinoCreateAction | NinoUpdateAction | NinoMoveAction | NinoStatusAction;
+export interface NinoCreateRoomAction {
+  type: 'create_room';
+  name: string;
+}
+
+export interface NinoRenameRoomAction {
+  type: 'rename_room';
+  /** O ambiente como está hoje. */
+  category: NinoCategoryRef;
+  name: string;
+}
+
+export interface NinoMeasureAction {
+  type: 'measure';
+  target: 'space' | 'item';
+  /** O ambiente do espaço ou do item. */
+  category: NinoCategoryRef;
+  /** Alvo `space`: o espaço (id nulo quando é novo). */
+  space: { id: string | null; kind: SpaceKind; name: string } | null;
+  /** Alvo `item`. */
+  item: { id: string; name: string } | null;
+  /** Medidas finais, já somadas às que existiam. */
+  dimensions: Dimensions;
+}
+
+export interface NinoMoveDateAction {
+  type: 'move_date';
+  /** AAAA-MM-DD. */
+  date: string;
+  previous: string | null;
+}
+
+export type NinoAction =
+  | NinoCreateAction
+  | NinoUpdateAction
+  | NinoMoveAction
+  | NinoStatusAction
+  | NinoCreateRoomAction
+  | NinoRenameRoomAction
+  | NinoMeasureAction
+  | NinoMoveDateAction;
 
 export interface NinoProposal {
   id: string;
