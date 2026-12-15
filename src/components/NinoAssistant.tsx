@@ -11,13 +11,17 @@ import {
   NINO_CONVERSATION_RETENTION_DAYS,
   NINO_MAX_MESSAGE_LENGTH,
   NINO_NOTICE_STORAGE_KEY,
+  NINO_SCREEN_LABELS,
+  type NinoMessageContext,
   type NinoMode,
+  type NinoOpenEntry,
   type NinoProposal,
   type NinoRating,
   type NinoStatus,
 } from "@/shared/nino";
 import { Dialog } from "./Dialog";
 import { Nino } from "./Nino";
+import { useKeyboardInset } from "./useKeyboardInset";
 
 type ProposalState =
   | { phase: "open"; categoryId?: string }
@@ -65,11 +69,12 @@ let turnId = 0;
 
 /**
  * Caixa de pedido e conversa com o Nino. O Nino entende o pedido e propõe; nada muda na lista sem a pessoa
- * confirmar no cartão, e todo cartão confirmado tem desfazer. A janela é a folha de sempre: no celular encosta
- * embaixo e o campo de pedido fica no fim dela, sem botão flutuante sobre a lista.
+ * confirmar no cartão, e todo cartão confirmado tem desfazer. No celular é uma gaveta que encosta embaixo e sobe
+ * com o teclado; no computador, um painel à direita. Montada uma única vez (NinoDock), guarda a conversa entre telas.
  */
 export function NinoAssistant({
   open,
+  context,
   onClose,
   enxovalId,
   categories,
@@ -77,7 +82,10 @@ export function NinoAssistant({
   onStatus,
   onApply,
 }: {
-  open: { mode: NinoMode; entry: string } | null;
+  /** Sem `mode`, a janela volta como estava; com `mode`, a entrada pede um jeito e começa do zero se ele mudou. */
+  open: { mode?: NinoMode; entry: NinoOpenEntry } | null;
+  /** Tela atual (e o cômodo aberto, se houver), lidos na hora do envio. */
+  context: NinoMessageContext & { roomName?: string };
   onClose: () => void;
   enxovalId: string;
   categories: EnxovalCategory[];
@@ -111,7 +119,8 @@ export function NinoAssistant({
     setError("");
   }, [enxovalId]);
   useEffect(() => {
-    if (open && open.mode !== mode) {
+    if (open && !open.mode && turns.length === 0) setMode("chat");
+    if (open?.mode && open.mode !== mode) {
       conversationVersion.current += 1;
       setMode(open.mode);
       setTurns([]);
@@ -125,6 +134,20 @@ export function NinoAssistant({
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
   }, [turns, states]);
+  // Ao reabrir, a conversa aparece na última fala (vazia, fica no começo, com o aviso). A janela monta depois deste
+  // efeito, por isso o quadro a mais.
+  const isOpen = Boolean(open);
+  useEffect(() => {
+    if (!isOpen || turns.length === 0) return;
+    const frame = requestAnimationFrame(() => {
+      const list = listRef.current;
+      if (list) list.scrollTop = list.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
+    // Só na abertura: as falas novas já rolam no efeito acima.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+  useKeyboardInset(isOpen);
 
   const remaining = status?.remainingToday ?? null;
   const outOfRequests = remaining !== null && remaining <= 0;
@@ -149,6 +172,8 @@ export function NinoAssistant({
         message,
         mode,
         fresh: mode === "box" || turns.length === 0,
+        screen: context.screen,
+        ...(context.categoryId ? { categoryId: context.categoryId } : {}),
         ...(noticeChoice === "accepted" ? { noticeVersion: NINO_CONVERSATION_NOTICE_VERSION } : {}),
       });
       if (version !== conversationVersion.current) return;
@@ -296,6 +321,11 @@ export function NinoAssistant({
   return (
     <Dialog title="Pedir ao Nino" isOpen={Boolean(open)} onClose={onClose} className="nino-assistant-dialog">
       <div className="nino-assistant">
+        {/* Mostra à pessoa o que vai junto com o pedido. */}
+        <p className="nino-context">
+          Você está em {NINO_SCREEN_LABELS[context.screen]}
+          {context.roomName ? ` · ${context.roomName}` : ""}
+        </p>
         <div className="nino-modes" role="tablist" aria-label="Jeito de pedir">
           {(["box", "chat"] as const).map((value) => (
             <button
@@ -422,6 +452,7 @@ export function NinoAssistant({
               }
             }}
             disabled={sending}
+            onFocus={(event) => event.currentTarget.form?.scrollIntoView({ block: "nearest" })}
           />
           <Button
             variant="brand"

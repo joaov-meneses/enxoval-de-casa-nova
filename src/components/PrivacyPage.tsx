@@ -261,6 +261,14 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
           cadastro. A Anthropic opera fora do Brasil.
         </p>
         <p>
+          Junto do pedido, enviamos também à Anthropic qual tela do app está aberta
+          (por exemplo, Planejamento) e, se houver, o nome do ambiente aberto nela,
+          para o Nino entender pedidos como "o que falta aqui". Esses dados não vão
+          à TypeSafe, e a tela e o ambiente não são guardados à parte com a conversa. A
+          resposta do Nino, porém, pode citar o nome do ambiente, e então ele fica no
+          texto guardado.
+        </p>
+        <p>
           As falas recentes da conversa com o Nino ficam no nosso servidor por até
           30 minutos depois da última mensagem, só para ele lembrar do que foi dito,
           e depois são apagadas.
@@ -281,7 +289,9 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
           dados pessoais, então evite enviá-los. Como não há ligação com a conta,
           não conseguimos localizar nem apagar a conversa de uma pessoa a pedido;
           por isso o prazo é curto. Os rótulos, sem o texto, também vão ao PostHog,
-          nossa ferramenta de métricas, junto do identificador da conta.
+          nossa ferramenta de métricas, junto do identificador da conta. Se você
+          permitir a análise de uso, vai também a tela em que você abriu o Nino,
+          sem nomes.
         </p>
         <p>
           Para sugerir mais rápido e sem repetir consultas, mantemos um catálogo

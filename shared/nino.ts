@@ -1,6 +1,7 @@
 // Contrato do Nino entre servidor e app. O servidor só propõe: quem grava é o app, pelas rotas de sempre,
 // depois que a pessoa confirma. Assim os limites do plano, as validações e o desfazer valem igual para o Nino.
 import type { ItemStatus } from '../src/itemStatus.ts';
+import type { WorkspaceView } from './appRoute.ts';
 
 export const NINO_MODES = ['box', 'chat'] as const;
 export type NinoMode = (typeof NINO_MODES)[number];
@@ -16,6 +17,56 @@ export type NinoReadTool = (typeof NINO_READ_TOOLS)[number];
 export const NINO_MAX_MESSAGE_LENGTH = 500;
 /** Falas que o servidor guarda por conversa (as mais recentes). */
 export const NINO_MAX_HISTORY = 12;
+
+/* ------------------------------------------------------------------ contexto de tela (fase 3) */
+
+/** Telas do app em que o Nino abre. Vocabulário fechado: o app manda só o identificador. */
+export const NINO_SCREENS = ['meu_lar', 'lista', 'planejamento', 'modo_loja', 'cha_de_casa', 'condominio'] as const;
+export type NinoScreen = (typeof NINO_SCREENS)[number];
+
+export function isNinoScreen(value: unknown): value is NinoScreen {
+  return (NINO_SCREENS as readonly unknown[]).includes(value);
+}
+
+/** Texto fixo do servidor para cada tela: é o único que pode ir ao `system`. */
+export const NINO_SCREEN_LABELS: Record<NinoScreen, string> = {
+  meu_lar: 'Meu Lar',
+  lista: 'Meu enxoval',
+  planejamento: 'Planejamento',
+  modo_loja: 'Modo loja',
+  cha_de_casa: 'Chá de casa',
+  condominio: 'Meu condomínio'
+};
+
+/** As únicas telas em que existe um cômodo aberto. */
+export const NINO_ROOM_SCREENS = ['lista', 'modo_loja'] as const;
+
+export function hasNinoRoom(screen: NinoScreen) {
+  return (NINO_ROOM_SCREENS as readonly NinoScreen[]).includes(screen);
+}
+
+const SCREEN_OF_VIEW: Record<WorkspaceView, NinoScreen> = {
+  overview: 'meu_lar',
+  list: 'lista',
+  plan: 'planejamento',
+  store: 'modo_loja',
+  housewarming: 'cha_de_casa',
+  condo: 'condominio'
+};
+
+export function ninoScreenFor(view: WorkspaceView): NinoScreen {
+  return SCREEN_OF_VIEW[view];
+}
+
+/** Por onde a janela foi aberta. */
+export const NINO_OPEN_ENTRIES = ['add_choice', 'list_heading', 'bottom_nav', 'corner'] as const;
+export type NinoOpenEntry = (typeof NINO_OPEN_ENTRIES)[number];
+
+/** O que o app manda junto do pedido. O nome do cômodo nunca vai: o servidor procura pelo id. */
+export interface NinoMessageContext {
+  screen: NinoScreen;
+  categoryId?: string;
+}
 
 export interface NinoCategoryRef {
   id: string;

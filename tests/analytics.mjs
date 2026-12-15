@@ -71,6 +71,12 @@ test('Nino unavailable, unrelated APIs and admin traffic produce no product even
   assert.deepEqual(s.calls, [['nino_used', { feature: 'assess_item', outcome: 'none' }]]);
 });
 
+test('nino_opened só leva entry, mode e screen dos vocabulários fechados', () => {
+  assert.deepEqual(allowedProperties('nino_opened', { entry: 'bottom_nav', screen: 'lista' }), { entry: 'bottom_nav', screen: 'lista' });
+  assert.deepEqual(allowedProperties('nino_opened', { entry: 'add_choice', mode: 'box', screen: 'meu_lar', room: 'PRIVATE_TEXT' }), { entry: 'add_choice', mode: 'box', screen: 'meu_lar' });
+  assert.deepEqual(allowedProperties('nino_opened', { entry: 'PRIVATE_TEXT', mode: 'PRIVATE_TEXT', screen: 'Quarto da Ana' }), {});
+});
+
 test('Nino outcomes use fixed vocabularies, never names from the answer', () => {
   const s = sink();
   recordApiSuccess(s, '/api/ai/assess-item', 'POST', { name: 'Private' }, { available: true, source: 'catalog', catalogItem: { name: 'Private' }, environment: null, redundancy: { overlapsWith: 'Private' } });

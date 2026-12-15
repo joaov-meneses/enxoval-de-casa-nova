@@ -17,8 +17,8 @@ import type {
   NinoTopic,
   NinoTurnLabels
 } from '../../shared/nino.ts';
-import { NINO_MAX_HISTORY } from '../../shared/nino.ts';
-import { buildNinoContext, CONTEXT_ITEM_LIMIT, sanitizeSnapshot } from './context.ts';
+import { NINO_MAX_HISTORY, NINO_SCREEN_LABELS } from '../../shared/nino.ts';
+import { buildNinoContext, CONTEXT_ITEM_LIMIT, sanitizeSnapshot, type NinoScreenContext } from './context.ts';
 import {
   isWriteTool,
   NINO_TOOLS,
@@ -146,6 +146,8 @@ export interface NinoTurnInput {
   assess: NinoAssessor;
   /** AAAA-MM-DD de hoje no fuso da pessoa. */
   today: string;
+  /** Tela aberta no app. Não passa pelo portão nem pelo histórico. */
+  screen?: NinoScreenContext | null;
 }
 
 export type NinoTurnOutcome = 'proposal' | 'answer' | 'refusal' | 'truncated';
@@ -236,6 +238,13 @@ async function runLoop(input: NinoTurnInput, usage: NinoUsage): Promise<LoopResu
   const notes = [`Hoje é ${input.today}.`, MODE_HINT[input.mode]];
   if ((snapshot.lockedCategoryIds ?? []).length > 0) notes.push(LOCKED_NOTE);
   if (snapshot.items.length > CONTEXT_ITEM_LIMIT) notes.push(`A lista tem ${snapshot.items.length} itens: use buscar_itens para achar um item.`);
+  if (input.screen) {
+    // Só o rótulo fixo da tela vai ao system; o nome do cômodo fica no bloco de dados.
+    notes.push(`A pessoa está na tela ${NINO_SCREEN_LABELS[input.screen.id]} do app.`);
+    if (snapshot.categories.some(category => category.id === input.screen!.roomId)) {
+      notes.push('Há um ambiente aberto nessa tela: ele está em tela_atual.ambiente_aberto, no bloco de dados.');
+    }
+  }
   const system: Anthropic.TextBlockParam[] = [
     { type: 'text', text: NINO_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } },
     { type: 'text', text: notes.join('\n') }
@@ -245,7 +254,7 @@ async function runLoop(input: NinoTurnInput, usage: NinoUsage): Promise<LoopResu
     {
       role: 'user',
       content: [
-        { type: 'text', text: buildNinoContext(snapshot, input.profile) },
+        { type: 'text', text: buildNinoContext(snapshot, input.profile, input.screen) },
         { type: 'text', text: input.message }
       ]
     }

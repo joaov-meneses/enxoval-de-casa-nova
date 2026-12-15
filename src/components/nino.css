@@ -151,3 +151,187 @@
     display: none;
   }
 }
+
+/* ------------------------------------------------------------------ Nino em todas as telas (NinoDock) */
+
+/* Barra inferior: o quinto item usa a arte oficial no lugar do ícone. */
+.workspace-app .mobile-bottom-nav button.nino-nav-button picture {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  height: 22px;
+  margin-top: 5px;
+}
+.workspace-app .mobile-bottom-nav button.nino-nav-button img {
+  width: auto;
+  height: 24px;
+}
+
+.nino-context {
+  justify-self: start;
+  max-width: 100%;
+  margin: 0;
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--cm-text);
+  background: color-mix(in oklab, var(--cm-sand) 24%, #fff);
+  border-radius: 999px;
+  overflow-wrap: anywhere;
+}
+
+/* Canto: só no computador. No celular nada flutua sobre a lista; a entrada é a barra inferior. */
+.nino-dock-corner {
+  display: none;
+}
+@media (min-width: 1024px) {
+  .nino-dock-corner {
+    position: fixed;
+    right: 24px;
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    z-index: 35;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 6px 18px 6px 12px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--cm-text);
+    background: var(--cm-bg);
+    border: 1px solid var(--cm-sand);
+    border-radius: 999px;
+    box-shadow: 0 8px 22px color-mix(in srgb, var(--cm-text) 18%, transparent);
+    cursor: pointer;
+    transition: opacity 0.18s, visibility 0.18s, border-color 0.18s;
+  }
+  .nino-dock-corner:hover {
+    border-color: var(--cm-primary-dark);
+  }
+  .nino-dock-corner:focus-visible {
+    outline: 2px solid var(--cm-primary-dark);
+    outline-offset: 2px;
+  }
+  /* Cede o lugar no topo da página quando cobriria um controle (ver useFabYield). */
+  .nino-dock-corner[data-yield]:not(:focus-visible) {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  /* No fim da página, o último conteúdo rola acima do botão. */
+  .workspace-app:has(.nino-dock-corner) .workspace-main {
+    padding-bottom: 96px;
+  }
+  html[data-consent-open] .nino-dock-corner {
+    bottom: calc(var(--consent-banner-space, 0px) + 24px);
+  }
+}
+
+/* Gaveta (celular e tablet): só a conversa rola; o campo, o rodapé do aviso e a cota ficam sempre à vista. */
+@media (max-width: 1023px) {
+  .casamia-dialog.nino-assistant-dialog {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+}
+@media (max-width: 767px) {
+  .casamia-dialog.nino-assistant-dialog {
+    bottom: var(--nino-keyboard-inset, 0px);
+    max-height: calc(100dvh - var(--nino-keyboard-inset, 0px) - 12px);
+  }
+  html[data-consent-open] .casamia-dialog.nino-assistant-dialog {
+    bottom: max(var(--consent-banner-space, 0px), var(--nino-keyboard-inset, 0px));
+    max-height: calc(100dvh - max(var(--consent-banner-space, 0px), var(--nino-keyboard-inset, 0px)) - 12px);
+  }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .casamia-dialog.nino-assistant-dialog {
+    top: calc(50% - var(--nino-keyboard-inset, 0px) / 2);
+    max-height: calc(100dvh - var(--nino-keyboard-inset, 0px) - 48px);
+  }
+}
+
+/* Computador: painel à direita, na altura toda. */
+@media (min-width: 1024px) {
+  .casamia-dialog.nino-assistant-dialog {
+    inset: 0 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    width: min(420px, 100vw);
+    height: 100dvh;
+    max-height: none;
+    transform: none;
+    border: 0;
+    border-left: 1px solid var(--cm-sand);
+    border-radius: 24px 0 0 24px;
+  }
+  /* Vence a subida padrão das janelas, que terminaria centralizando o painel. */
+  .casamia-dialog.nino-assistant-dialog[data-state="open"] {
+    animation: nino-panel-in 200ms ease-out;
+  }
+  .dialog-layer:has(> .nino-assistant-dialog) > .dialog-backdrop {
+    background: color-mix(in srgb, var(--cm-text) 22%, transparent);
+    backdrop-filter: none;
+  }
+}
+@keyframes nino-panel-in {
+  from {
+    translate: 100% 0;
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
+.casamia-dialog.nino-assistant-dialog > .dialog-heading {
+  flex-shrink: 0;
+}
+.casamia-dialog.nino-assistant-dialog > .nino-assistant {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.nino-assistant > * {
+  flex-shrink: 0;
+}
+.nino-assistant > .nino-context {
+  align-self: flex-start;
+}
+.nino-assistant > .nino-thread {
+  flex: 1 1 auto;
+  min-height: 72px;
+  max-height: none;
+}
+
+/* Com o teclado aberto sobra pouca altura: a janela aperta as margens e guarda o que não é para digitar. */
+html[data-nino-keyboard] .casamia-dialog.nino-assistant-dialog > .dialog-heading {
+  padding-block: 6px;
+}
+html[data-nino-keyboard] .casamia-dialog.nino-assistant-dialog > .nino-assistant {
+  gap: 8px;
+  padding-block: 8px;
+}
+html[data-nino-keyboard] .nino-assistant > :is(.nino-context, .nino-notice-status, .nino-quota:not(.is-low)) {
+  display: none;
+}
+html[data-nino-keyboard] .nino-assistant > .nino-thread {
+  min-height: 40px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .casamia-dialog.nino-assistant-dialog,
+  .casamia-dialog.nino-assistant-dialog[data-state="open"],
+  .dialog-layer:has(> .nino-assistant-dialog) > .dialog-backdrop,
+  .nino-dock-corner,
+  .nino-nav-button,
+  .nino-nav-button::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}
