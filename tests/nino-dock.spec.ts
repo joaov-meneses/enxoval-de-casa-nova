@@ -158,7 +158,7 @@ for (const width of PHONES) {
       await page.addInitScript(() => {
         const stub = Object.assign(new EventTarget(), {
           offsetTop: 0, offsetLeft: 0, pageTop: 0, pageLeft: 0, scale: 1, keyboard: 0,
-        }) as EventTarget & Record<string, number>;
+        }) as EventTarget & { keyboard: number };
         Object.defineProperty(stub, "width", { get: () => window.innerWidth });
         Object.defineProperty(stub, "height", { get: () => window.innerHeight - stub.keyboard });
         Object.defineProperty(window, "visualViewport", { configurable: true, get: () => stub });
