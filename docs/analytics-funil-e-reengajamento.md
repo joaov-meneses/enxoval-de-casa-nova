@@ -244,7 +244,7 @@ Etapas reais de `OnboardingFlow.tsx`: `welcome`, `name`, `greet`, `moment`, `dat
 | `export_downloaded` | navegador | `format` |
 | `plan_viewed` | navegador | `weeks_to_move_bucket`, `overdue_count` |
 | `planning_updated` | servidor | `field` (`data`, `estado`, `cidade`, `perfil_gasto`) |
-| `nino_requested` | servidor | `kind` (`assess`, `recommend`, `prioritize`), `inferred`, `cached` |
+| `nino_request` | servidor | `mode`, `outcome`, `plan`, `model`, `prompt_version`, `tools`, `proposals`, `model_calls`, tokens, `cost_usd`, `latency_ms`, `result`, `topic`, `request_kind`, `block_reason`. A avaliação 👍/👎 das respostas não vai ao PostHog, de propósito (ver [`nino-fase2-2026-12-14.md`](./nino-fase2-2026-12-14.md)) |
 | `nino_suggestion_accepted` | navegador | `kind` |
 | `price_alert_enabled` | servidor | `store_domain` |
 | `invitation_sent` / `invitation_accepted` | servidor | `role` |
@@ -278,7 +278,7 @@ O funil gera de cara um plano com dezenas de itens, então "ter itens" não prov
 | **F2 Cadastro → enxoval** | `account_created` → `onboarding_started` → `onboarding_step_completed` (por etapa) → `enxoval_created` | 1 dia / 7 dias | Etapa de saída, origem, dispositivo |
 | **F3 Ativação** | `enxoval_created` → `item_created` → `item_status_changed (to bought…)` | 7 dias | Origem, perfil (`moment`, `housing`, `budget`), `weeks_to_move_bucket` |
 | **F4 Colaboração** | `invitation_sent` → `invitation_accepted` → item alterado pelo convidado | 14 dias | Papel, perfil |
-| **F5 Valor do Nino** | `nino_requested` → `nino_suggestion_accepted` | 1 dia | `kind` |
+| **F5 Valor do Nino** | `nino_request` → `nino_action` (confirmada) | 1 dia | `topic`, `request_kind` |
 | **F6 Receita** (Fase 2) | `upgrade_prompt_viewed` → `checkout_started` → `subscription_started` | 14 dias | Região, moeda, plano |
 
 * **F2 é o funil mais valioso**: mostra em qual das ~24 etapas a pessoa abandona, e como a conta agora é criada antes do funil, dá para falar com quem desistiu (fluxo L1 da seção 9).
