@@ -22,6 +22,8 @@ import { listJobs } from "./jobMonitor.ts";
 import { estimateAudience, isSegment, parseCampaign, SEGMENTS, sendCampaign, sendCampaignTest } from "./lifecycle/campaigns.ts";
 import { lifecycleMode } from "./lifecycle/policy.ts";
 import { lifecycleReport, listCampaigns } from "./lifecycle/report.ts";
+import { buildNinoAdminReport, type NinoAdminQuery } from "./nino/adminReport.ts";
+import { NINO_RATINGS, NINO_TOPICS } from "../shared/nino.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Motivos que a equipe escolhe; os demais são do bloqueio automático. */
@@ -60,6 +62,28 @@ export async function requireAdmin(req: Request) {
       "Sua sessão administrativa expirou. Entre novamente.",
     );
   return config;
+}
+
+/** Filtros do painel do Nino: só valores conhecidos (listas repetidas na URL também são recusadas). */
+function ninoQuery(query: Request["query"]): NinoAdminQuery {
+  const invalid = () => new HttpError(400, "Filtro inválido.");
+  const integer = (value: unknown, fallback: number, min: number, max: number) => {
+    if (value === undefined) return fallback;
+    const number = typeof value === "string" && /^\d{1,5}$/.test(value) ? Number(value) : Number.NaN;
+    if (!(number >= min && number <= max)) throw invalid();
+    return number;
+  };
+  const choice = <T extends string>(value: unknown, allowed: readonly T[]) => {
+    if (value === undefined) return undefined;
+    if (!allowed.includes(value as T)) throw invalid();
+    return value as T;
+  };
+  return {
+    days: integer(query.days, 30, 1, 30),
+    topic: choice(query.topic, [...NINO_TOPICS, "nao_classificado"] as const),
+    rating: choice(query.rating, [...NINO_RATINGS, "none"] as const),
+    offset: integer(query.offset, 0, 0, 10_000),
+  };
 }
 
 function userId(req: Request) {
@@ -351,6 +375,15 @@ export function registerAdminRoutes(router: Router) {
         campaigns,
         segments: Object.entries(SEGMENTS).map(([key, segment]) => ({ key, label: segment.label })),
       });
+    }),
+  );
+
+  // Nino: números agregados e conversas sem identificação. Só leitura.
+  router.get(
+    "/admin/nino",
+    asyncHandler(async (req, res) => {
+      await requireAdmin(req);
+      res.json(await buildNinoAdminReport(getPool(), ninoQuery(req.query)));
     }),
   );
 

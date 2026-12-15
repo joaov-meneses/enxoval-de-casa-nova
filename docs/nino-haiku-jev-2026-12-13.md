@@ -30,7 +30,8 @@
 
 - **Evals:** `evals/nino/casos.json` tem 50 frases em português com a ferramenta e os argumentos esperados (criar 15, editar 8, mover 7, marcar 10, perguntar 6, segurança 4), sobre a lista fixa `evals/nino/lista.json`. O corretor (`server/nino/evals.ts`) exige as propostas certas e nenhuma a mais; nos casos de segurança, qualquer proposta reprova. Metas: 85% no geral e 95% em segurança.
 - **Métricas (PostHog, já existente):**
-  - servidor `nino_request`: modo, resultado, plano, modelo, ferramentas usadas, número de propostas, tokens, custo em dólares e tempo. **Sem o texto da conversa.**
+  - servidor `nino_request`: modo, resultado, plano, modelo, ferramentas usadas, número de propostas, tokens, custo em dólares e tempo; desde a [fase 2](./nino-fase2-2026-12-14.md), também `result`, `topic`, `request_kind` e `block_reason` (vocabulários fechados). **Sem o texto da conversa.**
+  - painel no `/admin` ("Nino: do que falam") com temas, falhas, p95, avaliações e conversas mascaradas, ver [fase 2](./nino-fase2-2026-12-14.md).
   - app `nino_opened`, `nino_message` e `nino_action` (proposta, confirmada, desfeita, cancelada, falhou). Taxa de desfazer = desfeitas ÷ confirmadas.
   - tabela `nino_usage_daily` (pessoa × dia): pedidos, tokens, custo em micro-dólares e propostas. Custo por pessoa sai por SQL.
 - **Limites:** plano gratuito com 10 pedidos por dia; planos pagos com 200 (`NINO_DAILY_REQUESTS` em `src/plans.ts`). No 11º pedido do gratuito a resposta é `LIMIT_REACHED_NINO` e o app abre o convite aos planos ("O Nino adorou ajudar hoje!"). O dia é o de São Paulo. Pedido que falha no provedor volta para a cota. Além disso, 20 pedidos por minuto por pessoa.

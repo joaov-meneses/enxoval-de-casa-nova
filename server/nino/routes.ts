@@ -1,6 +1,7 @@
 // Rotas do Nino: POST /api/nino/message (pedido na caixa ou no chat) e GET /api/nino/status.
 // O servidor lê a lista, chama o modelo e devolve propostas. Quem grava é o app, pelas rotas de itens, depois que a
 // pessoa confirma: limites do plano e validações continuam num lugar só.
+import { randomUUID } from 'node:crypto';
 import type { Request, Router } from 'express';
 import { getPool, type Queryable } from '../database.ts';
 import { asyncHandler, HttpError, rateLimit } from '../security.ts';
@@ -17,7 +18,9 @@ import type { AuthUser, EnxovalCategory, EnxovalItem } from '../../src/types.ts'
 import {
   NINO_MAX_MESSAGE_LENGTH,
   NINO_MODES,
+  NINO_RATINGS,
   type NinoMode,
+  type NinoRating,
   type NinoReply,
   type NinoStatus
 } from '../../shared/nino.ts';
@@ -25,6 +28,7 @@ import { getNinoModel, isNinoConfigured, NINO_MODEL_ID, NinoTurnError, runNinoTu
 import { isNinoBudgetExhausted } from './budget.ts';
 import { NINO_PROMPT_VERSION } from './prompts.ts';
 import { loadNinoHistory, saveNinoHistory } from './history.ts';
+import { latencyBucketMs, rateNinoConversation, recordNinoTurn } from './conversations.ts';
 import type { NinoAssessor, NinoSnapshot } from './tools.ts';
 import { computeRoomSlots } from '../../shared/lockedRooms.ts';
 
@@ -35,6 +39,7 @@ export interface NinoDependencies {
 }
 
 const DAY_SQL = `(now() AT TIME ZONE 'America/Sao_Paulo')::date`;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function asPlan(value: unknown): AccountPlan {
   return isAccountPlan(value) ? value : 'free';
@@ -131,6 +136,7 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
   const { requireUser, fetchItems, fetchCategories } = deps;
   // Proteção contra rajadas; o limite do plano é por dia e fica no banco.
   const burst = rateLimit(20, 60_000, 'Muitos pedidos seguidos ao Nino. Aguarde um instante.');
+  const ratingBurst = rateLimit(30, 60_000, 'Muitas avaliações seguidas. Aguarde um instante.');
 
   router.get('/nino/status', asyncHandler(async (req, res) => {
     const user = await requireUser(req);
@@ -156,6 +162,10 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
     if (!message) throw new HttpError(400, 'Escreva o que o Nino deve fazer.');
     if (message.length > NINO_MAX_MESSAGE_LENGTH) throw new HttpError(400, `O pedido pode ter no máximo ${NINO_MAX_MESSAGE_LENGTH} caracteres.`);
     const mode: NinoMode = (NINO_MODES as readonly string[]).includes(req.body?.mode) ? req.body.mode : 'box';
+    // Versão do aviso de conversas aceito no app. Sem ela (cliente antigo ou recusa), o texto não é guardado.
+    const noticeVersion = typeof req.body?.noticeVersion === 'string' && req.body.noticeVersion.length <= 40 ? req.body.noticeVersion : null;
+    // Aleatório, sem relação com a conta: é o que o app usa para avaliar. Nunca vai para log nem analytics.
+    const replyId = randomUUID();
 
     const pool = getPool();
     const [categories, items] = await Promise.all([
@@ -226,7 +236,17 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
       }
       await refundRequest(pool, user.id).catch(() => {});
       getLogger().warn({ event: 'nino.request.failed', err: err instanceof NinoTurnError ? err.cause : err }, 'Nino request failed.');
-      captureServerEvent(user.id, 'nino_request', { mode, outcome: 'error', plan, latency_ms: Date.now() - started });
+      const latencyMs = Date.now() - started;
+      const subject = err instanceof NinoTurnError ? err.labels : undefined;
+      // Só o número: sem resposta entregue, não há conversa para guardar.
+      await recordNinoTurn(pool, {
+        mode, latencyMs, costMicros: err instanceof NinoTurnError ? err.usage.costMicros : 0,
+        labels: { result: 'erro', topic: null, kind: null, blockReason: null }
+      });
+      captureServerEvent(user.id, 'nino_request', {
+        mode, outcome: 'error', plan, latency_ms: latencyMs, result: 'erro',
+        topic: subject?.topic ?? 'nao_classificado', request_kind: subject?.kind ?? 'nao_classificado'
+      });
       throw new HttpError(503, 'O Nino não conseguiu responder agora. Tente de novo em instantes.', 'NINO_UNAVAILABLE');
     }
 
@@ -247,6 +267,10 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
       }
     }
     recordMetric('nino_request');
+    const latencyMs = Date.now() - started;
+    const { labels } = result;
+    // Recusa vai neutra: senão o que falta no evento revelaria um caso de risco à vida, que é dado de saúde.
+    const shared = labels.result === 'recusa' ? { topic: null, kind: null } : labels;
     // Sem texto de pedido nem de resposta: só o necessário para custo, qualidade e conversão.
     captureServerEvent(user.id, 'nino_request', {
       mode,
@@ -261,14 +285,36 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
       output_tokens: result.usage.outputTokens,
       cache_read_tokens: result.usage.cacheReadTokens,
       cost_usd: Number((result.usage.costMicros / 1_000_000).toFixed(6)),
-      latency_ms: Date.now() - started
+      // Em faixas: o valor exato ligaria a conta à linha de `nino_turn_metrics`.
+      latency_ms: latencyBucketMs(latencyMs),
+      result: labels.result,
+      topic: shared.topic ?? 'nao_classificado',
+      request_kind: shared.kind ?? 'nao_classificado'
+    });
+    // Sem a pessoa: rótulos, números e, só com o aviso aceito, o texto mascarado. Uma falha aqui não afeta a resposta.
+    await recordNinoTurn(pool, {
+      mode, labels, latencyMs, costMicros: result.usage.costMicros,
+      conversation: { id: replyId, enxovalId, city: profile.city, message, reply: result.text, noticeVersion }
     });
 
     const reply: NinoReply = {
+      id: replyId,
       text: result.text,
       proposals: result.proposals,
       remainingToday: plan === 'free' ? Math.max(dailyLimit - used, 0) : null
     };
     res.json(reply);
+  }));
+
+  // Sem `/feedback` no nome: esse caminho tem exceção no middleware de acesso. Não registra quem avaliou.
+  router.post('/nino/rating', ratingBurst, asyncHandler(async (req, res) => {
+    await requireUser(req);
+    const id = typeof req.body?.id === 'string' ? req.body.id : '';
+    const rating = req.body?.rating as NinoRating | null;
+    if (!UUID.test(id) || !(rating === null || (NINO_RATINGS as readonly unknown[]).includes(rating))) {
+      throw new HttpError(400, 'Avaliação inválida.');
+    }
+    await rateNinoConversation(getPool(), id, rating);
+    res.status(204).end();
   }));
 }

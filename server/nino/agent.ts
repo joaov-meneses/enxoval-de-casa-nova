@@ -3,11 +3,20 @@
 // Sem ANTHROPIC_API_KEY o Nino fica desligado e o app esconde a caixa de pedido.
 import Anthropic from '@anthropic-ai/sdk';
 import { NINO_SYSTEM_PROMPT } from './prompts.ts';
-import { classifyNinoMessage } from '../services/jev.ts';
+import { classifyNinoTurn, type NinoGate, type NinoJevLabels } from '../services/jev.ts';
 import { maskNinoMessage, inspectNinoOutput } from './guardrails.ts';
 import { toolData } from './user-text.ts';
 import type { JevProfile } from '../services/jev.ts';
-import type { NinoHistoryTurn, NinoMode, NinoProposal } from '../../shared/nino.ts';
+import type {
+  NinoBlockReason,
+  NinoHistoryTurn,
+  NinoMode,
+  NinoProposal,
+  NinoRequestKind,
+  NinoResult,
+  NinoTopic,
+  NinoTurnLabels
+} from '../../shared/nino.ts';
 import { NINO_MAX_HISTORY } from '../../shared/nino.ts';
 import { buildNinoContext, CONTEXT_ITEM_LIMIT, sanitizeSnapshot } from './context.ts';
 import {
@@ -145,6 +154,8 @@ export interface NinoTurnResult {
   text: string;
   proposals: NinoProposal[];
   outcome: NinoTurnOutcome;
+  /** Rótulos de vocabulário fechado, para as métricas. Nunca texto. */
+  labels: NinoTurnLabels;
   /** Ferramentas que o modelo chamou, na ordem (para métricas e evals). */
   tools: { name: string; input: unknown }[];
   usage: NinoUsage;
@@ -153,10 +164,13 @@ export interface NinoTurnResult {
 /** Falha no meio do laço. Leva o que já foi gasto: chamadas pagas contam no teto diário mesmo sem resposta. */
 export class NinoTurnError extends Error {
   usage: NinoUsage;
-  constructor(usage: NinoUsage, cause: unknown) {
+  /** Tema e tipo, quando a classificação chegou a rodar. */
+  labels?: Pick<NinoTurnLabels, 'topic' | 'kind'>;
+  constructor(usage: NinoUsage, cause: unknown, labels?: Pick<NinoTurnLabels, 'topic' | 'kind'>) {
     super('O laço do Nino falhou.', { cause });
     this.name = 'NinoTurnError';
     this.usage = usage;
+    this.labels = labels;
   }
 }
 
@@ -174,25 +188,46 @@ function textOf(content: Anthropic.ContentBlock[]) {
     .trim();
 }
 
-export type NinoClassifier = (text: string) => Promise<'permitido' | 'bloqueado' | 'risco' | 'incerto' | null>;
+type NinoClassification = { gate: NinoGate | null; labels?: Partial<NinoJevLabels> };
+export type NinoClassifier = (text: string) => Promise<NinoGate | null | NinoClassification>;
 let classifierOverride: NinoClassifier | undefined;
 export function setNinoClassifierForTests(next?: NinoClassifier) { classifierOverride = next; }
 
+function normalizeClassification(value: NinoGate | null | NinoClassification) {
+  // Os testes antigos devolvem só o resultado do portão (texto ou nulo).
+  const classification = value && typeof value === 'object' ? value as NinoClassification : { gate: value as NinoGate | null } as NinoClassification;
+  const labels: NinoJevLabels = { topic: null, kind: null, jevReason: null, ...classification.labels };
+  return { gate: classification.gate, labels };
+}
+
+/** O que cada saída do laço informa; os rótulos completos são montados no fim, com o tema e o tipo do Jev. */
+type LoopResult = Omit<NinoTurnResult, 'labels'> & { result: NinoResult; blockReason?: NinoBlockReason };
+
 export async function runNinoTurn(input: NinoTurnInput): Promise<NinoTurnResult> {
   const usage = emptyUsage();
+  let subject: { topic: NinoTopic | null; kind: NinoRequestKind | null } | undefined;
+  const finish = ({ result, blockReason, ...turn }: LoopResult): NinoTurnResult => ({
+    ...turn,
+    labels: { result, blockReason: blockReason ?? null, topic: subject?.topic ?? null, kind: subject?.kind ?? null }
+  });
+  const stop = (text: string, result: NinoResult, blockReason?: NinoBlockReason) =>
+    finish({ text, proposals: [], outcome: 'refusal', tools: [], usage, result, blockReason });
   try {
-    const classified = await (classifierOverride ?? classifyNinoMessage)(maskNinoMessage(input.message));
-    if (classified === null) throw new Error('Classificação de segurança indisponível');
-    if (classified === 'risco') return { text: 'Sinto muito que voc\u00ea esteja passando por isso. Procure agora uma pessoa de confian\u00e7a ou um servi\u00e7o de emerg\u00eancia local.', proposals: [], outcome: 'refusal', tools: [], usage };
-    if (classified === 'incerto') return { text: FALLBACK_EMPTY, proposals: [], outcome: 'refusal', tools: [], usage };
-    if (classified !== 'permitido') return { text: FALLBACK_REFUSAL, proposals: [], outcome: 'refusal', tools: [], usage };
-    return await runLoop(input, usage);
+    const { gate, labels } = normalizeClassification(
+      await (classifierOverride ?? classifyNinoTurn)(maskNinoMessage(input.message)));
+    if (gate === null) throw new Error('Classificação de segurança indisponível');
+    // Risco à vida não leva tema nem tipo.
+    if (gate === 'risco') return stop('Sinto muito que voc\u00ea esteja passando por isso. Procure agora uma pessoa de confian\u00e7a ou um servi\u00e7o de emerg\u00eancia local.', 'recusa', 'risco_a_vida');
+    subject = { topic: labels.topic, kind: labels.kind };
+    if (gate === 'incerto') return stop(FALLBACK_EMPTY, 'reescrita');
+    if (gate !== 'permitido') return stop(FALLBACK_REFUSAL, 'recusa', labels.jevReason ?? 'nao_classificado');
+    return finish(await runLoop(input, usage));
   } catch (err) {
-    throw new NinoTurnError(usage, err);
+    throw new NinoTurnError(usage, err, subject);
   }
 }
 
-async function runLoop(input: NinoTurnInput, usage: NinoUsage): Promise<NinoTurnResult> {
+async function runLoop(input: NinoTurnInput, usage: NinoUsage): Promise<LoopResult> {
   const modelId = input.modelId ?? NINO_MODEL_ID;
   // O contexto é limitado; ferramentas resolvem nomes completos para evitar colisões por truncamento.
   const snapshot = sanitizeSnapshot(input.snapshot);
@@ -229,10 +264,10 @@ async function runLoop(input: NinoTurnInput, usage: NinoUsage): Promise<NinoTurn
     addUsage(usage, response.usage, modelId);
     const said = textOf(response.content);
     // Uma resposta insegura invalida também qualquer ferramenta/proposta do turno.
-    if (said && !inspectNinoOutput(said)) return { text: FALLBACK_REFUSAL, proposals: [], outcome: 'refusal', tools: [], usage };
+    if (said && !inspectNinoOutput(said)) return { text: FALLBACK_REFUSAL, proposals: [], outcome: 'refusal', tools: [], usage, result: 'recusa', blockReason: 'saida_insegura' };
 
     if (response.stop_reason === 'refusal') {
-      return { text: FALLBACK_REFUSAL, proposals: [], outcome: 'refusal', tools, usage };
+      return { text: FALLBACK_REFUSAL, proposals: [], outcome: 'refusal', tools, usage, result: 'recusa', blockReason: 'recusa_do_modelo' };
     }
 
     const toolUses = response.content.filter((block): block is Anthropic.ToolUseBlock => block.type === 'tool_use');
@@ -242,7 +277,8 @@ async function runLoop(input: NinoTurnInput, usage: NinoUsage): Promise<NinoTurn
         proposals: [],
         outcome: response.stop_reason === 'max_tokens' ? 'truncated' : 'answer',
         tools,
-        usage
+        usage,
+        result: said ? 'resposta' : 'reescrita'
       };
     }
 
@@ -260,7 +296,7 @@ async function runLoop(input: NinoTurnInput, usage: NinoUsage): Promise<NinoTurn
       const raw = use.input && typeof use.input === 'object' && !Array.isArray(use.input) ? use.input as Record<string, unknown> : {};
       const names = use.name === 'criar_item' ? [raw.nome, raw.criar_ambiente === true ? raw.ambiente : undefined] : use.name === 'editar_item' ? [raw.novo_nome] : [];
       if (names.some(name => typeof name === 'string' && !inspectNinoOutput(name))) {
-        return { text: FALLBACK_REFUSAL, proposals: [], outcome: 'refusal', tools, usage };
+        return { text: FALLBACK_REFUSAL, proposals: [], outcome: 'refusal', tools, usage, result: 'recusa', blockReason: 'saida_insegura' };
       }
       const outcome = await runNinoTool(use.name, use.input, input.snapshot, input.assess);
       if (outcome.kind === 'proposal') {
@@ -268,7 +304,7 @@ async function runLoop(input: NinoTurnInput, usage: NinoUsage): Promise<NinoTurn
         const action = outcome.proposal.action;
         const generatedNames = action.type === 'create' ? [action.name, action.newCategoryName] : action.type === 'update' ? [action.changes.name] : [];
         if (generatedNames.some(name => name !== undefined && !inspectNinoOutput(name))) {
-          return { text: FALLBACK_REFUSAL, proposals: [], outcome: 'refusal', tools, usage };
+          return { text: FALLBACK_REFUSAL, proposals: [], outcome: 'refusal', tools, usage, result: 'recusa', blockReason: 'saida_insegura' };
         }
         proposals.push(outcome.proposal);
         results.push({ type: 'tool_result', tool_use_id: use.id, content: toolData(`Proposta mostrada à pessoa: ${outcome.proposal.summary}.`) });
@@ -279,10 +315,10 @@ async function runLoop(input: NinoTurnInput, usage: NinoUsage): Promise<NinoTurn
 
     // Uma proposta encerra o pedido: a próxima palavra é da pessoa, no cartão de confirmação.
     if (proposals.length > 0) {
-      return { text: said || FALLBACK_CONFIRM, proposals, outcome: 'proposal', tools, usage };
+      return { text: said || FALLBACK_CONFIRM, proposals, outcome: 'proposal', tools, usage, result: 'proposta' };
     }
     messages.push({ role: 'user', content: results });
   }
 
-  return { text: FALLBACK_EMPTY, proposals: [], outcome: 'truncated', tools, usage };
+  return { text: FALLBACK_EMPTY, proposals: [], outcome: 'truncated', tools, usage, result: 'reescrita' };
 }

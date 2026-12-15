@@ -41,7 +41,7 @@ import {
   type PaidPlanOffer,
 } from "./plans";
 import type { GoogleAuthMode } from "../shared/googleAuth";
-import type { NinoMode, NinoReply, NinoStatus } from "../shared/nino";
+import type { NinoAdminReport, NinoMode, NinoRating, NinoReply, NinoStatus } from "../shared/nino";
 import type { RoomSlots } from "../shared/lockedRooms";
 import type { HandoverState, HandoverStepRecord } from "../shared/handover";
 
@@ -439,6 +439,10 @@ export interface AdminOperations {
 }
 export interface CampaignDraft { name: string; segment: string; subject: string; body: string; ctaLabel: string; ctaPath: string }
 export const fetchAdminOperations = () => request<AdminOperations>('/api/admin/operations');
+export function fetchAdminNino(params: { days?: number; topic?: string; rating?: NinoRating | 'none'; offset?: number } = {}) {
+  const query = new URLSearchParams(Object.entries(params).flatMap(([key, value]) => (value === undefined || value === '' ? [] : [[key, String(value)]])));
+  return request<NinoAdminReport>(`/api/admin/nino${query.size ? `?${query}` : ''}`);
+}
 export const estimateCampaign = (segment: string) =>
   request<{ eligible: number; holdout: number; limited: number }>('/api/admin/campaigns/estimate', { method: 'POST', body: JSON.stringify({ segment }) });
 export const testCampaign = (draft: CampaignDraft, testEmail: string) =>
@@ -747,11 +751,28 @@ export const sendNinoMessage = (input: {
   mode: NinoMode;
   /** Começa outra conversa: o servidor, que guarda o histórico, não usa o anterior. */
   fresh?: boolean;
+  /** Versão do aviso de conversas que a pessoa aceitou. Sem ela, o servidor guarda só rótulos. */
+  noticeVersion?: string;
 }) =>
   request<NinoReply>("/api/nino/message", {
     method: "POST",
     body: JSON.stringify(input),
   });
+
+/**
+ * 👍/👎 numa resposta do Nino (nulo tira a nota). O id vai no corpo, nunca na URL. Usa `fetch` direto, e não
+ * `request`: a avaliação não gera nenhum evento de analytics, que ligaria a pessoa ao momento em que avaliou.
+ */
+export async function rateNinoReply(id: string, rating: NinoRating | null) {
+  const response = await fetch("/api/nino/rating", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, rating }),
+  });
+  if (response.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  if (!response.ok) throw new ApiError("Não deu para registrar a avaliação.", response.status);
+}
 
 /** Até a chave: previsão das chaves e etapas da entrega (as etapas do catálogo nascem na primeira leitura com data). */
 const handoverPath = (enxovalId: string) => `/api/enxovais/${encodeURIComponent(enxovalId)}/handover`;

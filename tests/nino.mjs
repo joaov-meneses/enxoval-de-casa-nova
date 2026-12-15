@@ -623,3 +623,47 @@ test('evals registram custo parcial em erro e falham em subconjunto selecionado'
   assert.equal(evalFailed(summary, true), true);
   assert.equal(evalFailed({ ...summary, passed: 1 }, true), false);
 });
+
+
+test('rotulos do resultado: portao, saida, recusa do modelo, texto vazio, proposta e corte', async () => {
+  const say = (text, stop_reason = 'end_turn') => ({ stop_reason, content: text ? [{ type: 'text', text }] : [] });
+  const run = (responses, message = 'adiciona mesa') => runNinoTurn({ ...baseTurn, model: scripted(responses), message });
+  const jev = { topic: 'sala', kind: 'adicionar', jevReason: 'apagar_itens' };
+  try {
+    setNinoClassifierForTests(async () => ({ gate: 'risco', labels: jev }));
+    const risk = await run([]);
+    assert.deepEqual(risk.labels, { result: 'recusa', blockReason: 'risco_a_vida', topic: null, kind: null });
+
+    setNinoClassifierForTests(async () => ({ gate: 'incerto', labels: jev }));
+    assert.deepEqual((await run([])).labels, { result: 'reescrita', blockReason: null, topic: 'sala', kind: 'adicionar' });
+
+    setNinoClassifierForTests(async () => ({ gate: 'bloqueado', labels: jev }));
+    const blocked = await run([]);
+    assert.deepEqual(blocked.labels, { result: 'recusa', blockReason: 'apagar_itens', topic: 'sala', kind: 'adicionar' });
+    assert.equal(blocked.outcome, 'refusal');
+
+    // Classificador antigo (texto) continua valendo; sem motivo, o bloqueio fica sem classificação.
+    setNinoClassifierForTests(async () => 'bloqueado');
+    assert.deepEqual((await run([])).labels, { result: 'recusa', blockReason: 'nao_classificado', topic: null, kind: null });
+
+    // Rótulos ausentes ou estranhos não mudam o portão.
+    setNinoClassifierForTests(async () => ({ gate: 'permitido' }));
+    const answer = await run([say('Falta pouco.')]);
+    assert.equal(answer.outcome, 'answer');
+    assert.deepEqual(answer.labels, { result: 'resposta', blockReason: null, topic: null, kind: null });
+
+    setNinoClassifierForTests(async () => ({ gate: 'permitido', labels: jev }));
+    assert.equal((await run([say('Acesse https://x.invalid')])).labels.blockReason, 'saida_insegura');
+    assert.equal((await run([say('', 'refusal')])).labels.blockReason, 'recusa_do_modelo');
+    assert.equal((await run([say('')])).labels.result, 'reescrita');
+    assert.equal((await run([say('Cortado no meio', 'max_tokens')])).labels.result, 'resposta');
+    const proposal = await run([{ stop_reason: 'tool_use', content: [toolUse('t1', 'criar_item', { nome: 'Mesa', ambiente: 'Sala' })] }]);
+    assert.equal(proposal.outcome, 'proposal');
+    assert.deepEqual(proposal.labels, { result: 'proposta', blockReason: null, topic: 'sala', kind: 'adicionar' });
+
+    // Falha depois da classificação leva tema e tipo para a métrica de erro.
+    const failure = await run([new Error('fora do ar')]).then(() => null, err => err);
+    assert.ok(failure instanceof NinoTurnError);
+    assert.deepEqual(failure.labels, { topic: 'sala', kind: 'adicionar' });
+  } finally { setNinoClassifierForTests(async () => 'permitido'); }
+});

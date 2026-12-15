@@ -29,8 +29,14 @@ export type ServerEvent =
   | 'housewarming_quota_split' | 'housewarming_quota_reserved'
   | 'condo_floor_plan_shared' | 'condo_floor_plan_copied';
 
+type EventSink = (userId: string, event: ServerEvent, properties: Record<string, string | number | boolean>) => void;
+let testSink: EventSink | undefined;
+/** Testes: recebe os eventos antes do cliente (que fica desligado sem chave). */
+export function setServerEventSinkForTests(sink?: EventSink) { testSink = sink; }
+
 export function captureServerEvent(userId: string, event: ServerEvent, properties: Record<string, string | number | boolean>) {
   try {
+    testSink?.(userId, event, properties);
     getClient()?.capture({
       distinctId: userId, event,
       properties: { ...properties, app_environment: isProduction ? 'production' : 'development', app_version: appVersion() },

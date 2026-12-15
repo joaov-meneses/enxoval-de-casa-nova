@@ -285,3 +285,45 @@ for (const width of [320, 390, 1440]) {
     expect(changes).toBe(1);
   });
 }
+
+for (const width of [320, 375, 425]) {
+  test(`painel do Nino: temas, filtro e conversas como texto puro em ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockAdmin(page);
+    const queries: string[] = [];
+    await page.route("**/api/admin/nino**", async (route) => {
+      queries.push(new URL(route.request().url()).search);
+      await route.fulfill({
+        json: {
+          days: 30,
+          totals: { requests: 12, people: 3, costUsd: 0.0123, p95Ms: 1800, failures: 1, ratedUp: 3, ratedDown: 1 },
+          daily: [{ day: "2026-12-14", requests: 12, people: 3, costUsd: 0.0123, p95Ms: 1800, failures: 1, results: { proposta: 8, resposta: 2, recusa: 1, reescrita: 0, erro: 1 }, fewPeople: true }],
+          topics: [{ key: "gastos_e_orcamento", count: 3 }, { key: "cozinha", count: 1 }],
+          kinds: [{ key: "resumo_ou_gastos", count: 4 }],
+          results: [{ key: "proposta", count: 8 }, { key: "erro", count: 1 }],
+          blockReasons: [{ key: "fora_do_escopo", count: 1 }],
+          conversations: [{ id: "33333333-3333-4333-8333-333333333333", day: "2026-12-14", mode: "chat", topic: "cozinha", kind: "adicionar", result: "resposta", message: "<b>x</b> uma_palavra_muito_comprida_sem_nenhum_espaco_para_quebrar_a_linha", reply: "Anotado.", rating: "up" }],
+          conversationsTotal: 1,
+          actionOutcomes: null,
+        },
+      });
+    });
+    await page.goto("/admin/login");
+    await page.getByLabel("Login administrativo").fill("gestor");
+    await page.getByLabel("Senha administrativa", { exact: true }).fill("SenhaAdminTeste123");
+    await page.getByRole("button", { name: "Entrar na gestão" }).click();
+    const panel = page.getByRole("region", { name: "Nino: do que falam" });
+    await expect(panel.getByText("Mais falado: Gastos e orçamento (75%)")).toBeVisible();
+    await expect(panel.getByText("<b>x</b>", { exact: false })).toBeVisible();
+    await expect(panel.locator(".admin-nino-conversations b")).toHaveCount(0);
+    await expect(panel.getByText("Poucas pessoas neste dia: o texto pode identificar quem escreveu.")).toBeVisible();
+    await panel.getByRole("group", { name: "Filtrar por tema" }).getByRole("button", { name: "Cozinha" }).click();
+    await expect.poll(() => queries.at(-1)).toContain("topic=cozinha");
+    for (const button of await panel.locator(".admin-nino-chips button").all()) {
+      expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    await noOverflow(page);
+    expect((await new AxeBuilder({ page }).include(".admin-nino").analyze()).violations).toEqual([]);
+    await panel.screenshot({ path: `tmp/validation/admin-nino-${width}.png` });
+  });
+}

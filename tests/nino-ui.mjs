@@ -33,6 +33,9 @@ try {
       priceCategory: null, priority: null, timing: null, updatedAt: '2026-12-13T12:00:00Z',
     }));
     const patches = [];
+    const sent = [];
+    const ratings = [];
+    let ratingFails = false;
     await page.route('**/api/**', (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/api/bootstrap') return route.fulfill({ json: {
@@ -41,13 +44,17 @@ try {
         categories: [{ id: 'bedroom', name: 'Quarto', sortOrder: 0 }, { id: 'living', name: 'Sala', sortOrder: 1 }], items,
       } });
       if (path === '/api/nino/status') return route.fulfill({ json: { available: true, dailyLimit: 10, remainingToday: 10 } });
-      if (path === '/api/nino/message') return route.fulfill({ json: {
-        text: 'Separei isto para você confirmar.', remainingToday: 9,
+      if (path === '/api/nino/rating') {
+        ratings.push(route.request().postDataJSON());
+        return ratingFails ? route.fulfill({ status: 500, json: { error: 'x' } }) : route.fulfill({ status: 204 });
+      }
+      if (path === '/api/nino/message') { sent.push(route.request().postDataJSON()); return route.fulfill({ json: {
+        id: '44444444-4444-4444-8444-444444444444', text: 'Separei isto para você confirmar.', remainingToday: 9,
         proposals: [{
           id: 'p1', tool: 'marcar_situacao', summary: 'Marcar Sofá como comprado por R$ 2.400,00', warnings: [],
           action: { type: 'status', itemId: 'item-1', itemName: 'Sofá', status: 'bought', priceCents: 240000 },
         }],
-      } });
+      } }); }
       if (path.startsWith('/api/items/') && route.request().method() === 'PATCH') {
         const id = path.split('/').at(-1);
         const body = route.request().postDataJSON();
@@ -72,12 +79,38 @@ try {
     const dialog = page.getByRole('dialog', { name: 'Pedir ao Nino' });
     await dialog.waitFor();
     await assertFits(page, `${width}px vazio`);
+    const notice = dialog.getByRole('note', { name: 'Aviso sobre as conversas' });
+    await expect(notice).toBeVisible();
+    await expect(notice.getByRole('button', { name: 'Não guardar minhas mensagens' })).toBeInViewport({ ratio: 1 });
     assert.equal(await page.getByRole('button', { name: 'Adicionar item ou ambiente', exact: true }).isVisible(), false, 'o botão flutuante some com o Nino aberto');
 
     await dialog.getByLabel('Seu pedido ao Nino').fill('comprei o sofá por 2.400');
     await dialog.getByRole('button', { name: 'Enviar pedido ao Nino', exact: true }).click();
     await dialog.getByText('Marcar Sofá como comprado por R$ 2.400,00').waitFor();
     await assertFits(page, `${width}px com proposta`);
+    assert.equal(sent[0].noticeVersion, undefined, 'sem escolher, nada de versão do aviso');
+
+    const up = dialog.getByRole('button', { name: 'Resposta útil', exact: true });
+    const down = dialog.getByRole('button', { name: 'Resposta não ajudou', exact: true });
+    for (const button of [up, down]) {
+      await button.scrollIntoViewIfNeeded();
+      const box = await button.boundingBox();
+      assert.ok(box.width >= 44 && box.height >= 44, 'alvo de toque de 44 px');
+    }
+    await up.click();
+    await expect(up).toHaveAttribute('aria-pressed', 'true');
+    await down.click();
+    await expect(down).toHaveAttribute('aria-pressed', 'true');
+    await expect(up).toHaveAttribute('aria-pressed', 'false');
+    await down.click();
+    await expect(down).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(() => ratings.map((entry) => entry.rating)).toEqual(['up', 'down', null]);
+    assert.equal(ratings[0].id, '44444444-4444-4444-8444-444444444444');
+    ratingFails = true;
+    await up.click();
+    await dialog.getByText('Não deu para registrar a avaliação.').waitFor();
+    await expect(up).toHaveAttribute('aria-pressed', 'false');
+    await assertFits(page, `${width}px avaliação`);
     if (process.env.NINO_UI_SHOTS) await page.screenshot({ path: `${process.env.NINO_UI_SHOTS}/nino-${width}.png` });
 
     await dialog.getByRole('button', { name: 'Confirmar', exact: true }).click();
@@ -90,6 +123,43 @@ try {
     assert.equal(items[1].status, 'researching', 'desfazer volta a situação anterior');
     assert.ok(patches.length >= 2);
     await assertFits(page, `${width}px desfeito`);
+
+    // Aceitar passa a enviar a versão; recusar volta a não enviar; a escolha é lembrada.
+    const reopen = async () => {
+      await dialog.getByRole('button', { name: 'Fechar janela', exact: true }).click();
+      await page.getByRole('button', { name: 'Adicionar item ou ambiente', exact: true }).click();
+      await page.getByRole('button', { name: /Pedir ao Nino/ }).click();
+      await dialog.waitFor();
+    };
+    const ask = async () => {
+      const before = sent.length;
+      await dialog.getByLabel('Seu pedido ao Nino').fill('quanto falta?');
+      await dialog.getByRole('button', { name: 'Enviar pedido ao Nino', exact: true }).click();
+      await expect.poll(() => sent.length).toBe(before + 1);
+      await expect(dialog.getByLabel('Seu pedido ao Nino')).toBeEnabled();
+      return sent.at(-1);
+    };
+    await dialog.getByRole('tab', { name: 'Conversa', exact: true }).click();
+    await notice.getByRole('button', { name: 'Entendi', exact: true }).click();
+    await expect(notice).toHaveCount(0);
+    assert.equal((await ask()).noticeVersion, '2026-12-14');
+    await dialog.getByRole('button', { name: 'Mudar', exact: true }).click();
+    await notice.getByRole('button', { name: 'Não guardar minhas mensagens', exact: true }).click();
+    assert.equal((await ask()).noticeVersion, undefined);
+    await assertFits(page, `${width}px escolha`);
+    await page.reload();
+    await page.locator('.workspace-app').waitFor();
+    await page.locator('.mobile-bottom-nav').getByRole('button', { name: 'Meu enxoval', exact: true }).click();
+    await page.locator('[data-item-id="item-0"]').first().waitFor();
+    await expect(async () => {
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await expect(page.locator('.mobile-fab-add')).not.toHaveAttribute('data-yield', /.*/, { timeout: 500 });
+    }).toPass();
+    await page.getByRole('button', { name: 'Adicionar item ou ambiente', exact: true }).click();
+    await page.getByRole('button', { name: /Pedir ao Nino/ }).click();
+    await dialog.waitFor();
+    await expect(notice).toHaveCount(0);
+    await expect(dialog.getByText('O texto das suas mensagens não é guardado', { exact: false })).toBeVisible();
     if (width === 375) {
       const messages = [];
       await page.route('**/api/nino/message', (route) => {

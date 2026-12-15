@@ -33,6 +33,8 @@ import { EyeOff as EyeOffArtwork } from "./animate-ui/icons/eye-off";
 import { Flame as FlameArtwork } from "./animate-ui/icons/flame";
 import { Gift as GiftArtwork } from "./animate-ui/icons/gift";
 import { Heart as HeartArtwork } from "./animate-ui/icons/heart";
+import { ThumbsUp as ThumbsUpArtwork } from "./animate-ui/icons/thumbs-up";
+import { ThumbsDown as ThumbsDownArtwork } from "./animate-ui/icons/thumbs-down";
 import { House as HouseArtwork } from "./animate-ui/icons/house";
 import { KeyRound as KeyRoundArtwork } from "./animate-ui/icons/key-round";
 import { Layers as LayersArtwork } from "./animate-ui/icons/layers";
@@ -195,6 +197,8 @@ const AnimatedFolderDown = adaptIcon(FolderDownArtwork, "folder-down");
 const AnimatedGift = adaptIcon(GiftArtwork, "gift");
 const AnimatedGripVertical = adaptIcon(GripVerticalArtwork, "grip-vertical");
 const AnimatedHeart = adaptIcon(HeartArtwork, "heart");
+export const ThumbsUp = adaptIcon(ThumbsUpArtwork, "thumbs-up");
+export const ThumbsDown = adaptIcon(ThumbsDownArtwork, "thumbs-down");
 const AnimatedHeartHandshake = adaptIcon(
   HeartHandshakeArtwork,
   "heart-handshake",

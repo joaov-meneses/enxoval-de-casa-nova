@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiError, LIMIT_REACHED_EVENT, type LimitReachedDetail, sendNinoMessage } from "@/src/api";
+import { ApiError, LIMIT_REACHED_EVENT, type LimitReachedDetail, rateNinoReply, sendNinoMessage } from "@/src/api";
 import * as analytics from "@/src/analytics";
 import { Button } from "@/src/components/ui/button";
-import { AlertTriangle, ArrowUp, Check, Lock, Undo2 } from "@/src/components/icons";
+import { AlertTriangle, ArrowUp, Check, Lock, ThumbsDown, ThumbsUp, Undo2 } from "@/src/components/icons";
 import { openLockedRoomPaywall } from "@/src/lockedRooms";
 import type { EnxovalCategory } from "@/src/types";
 import {
+  NINO_CONVERSATION_NOTICE,
+  NINO_CONVERSATION_NOTICE_VERSION,
+  NINO_CONVERSATION_RETENTION_DAYS,
   NINO_MAX_MESSAGE_LENGTH,
+  NINO_NOTICE_STORAGE_KEY,
   type NinoMode,
   type NinoProposal,
+  type NinoRating,
   type NinoStatus,
 } from "@/shared/nino";
 import { Dialog } from "./Dialog";
@@ -26,6 +31,21 @@ interface Turn {
   role: "user" | "assistant";
   text: string;
   proposals?: NinoProposal[];
+  /** Id aleatório da resposta, só para avaliar. */
+  replyId?: string;
+  rating?: NinoRating | null;
+}
+
+type NoticeChoice = "accepted" | "declined" | null;
+
+/** A escolha vale para a versão atual do aviso; mudou a versão, o app pergunta de novo. */
+function readNoticeChoice(): NoticeChoice {
+  try {
+    const stored = localStorage.getItem(NINO_NOTICE_STORAGE_KEY);
+    if (stored === `accepted:${NINO_CONVERSATION_NOTICE_VERSION}`) return "accepted";
+    if (stored === `declined:${NINO_CONVERSATION_NOTICE_VERSION}`) return "declined";
+  } catch { /* Sem armazenamento, a escolha vale só enquanto a tela estiver aberta. */ }
+  return null;
 }
 
 const SUGGESTIONS: Record<NinoMode, string[]> = {
@@ -75,6 +95,9 @@ export function NinoAssistant({
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [noticeChoice, setNoticeChoice] = useState<NoticeChoice>(readNoticeChoice);
+  // Pelo "Mudar", o aviso volta mesmo com a conversa já começada.
+  const [noticeReopened, setNoticeReopened] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   // Respostas em trânsito pertencem à conversa em que o pedido começou.
@@ -121,9 +144,15 @@ export function NinoAssistant({
     setTurns((current) => (mode === "box" ? [userTurn] : [...current, userTurn]));
     setDraft("");
     try {
-      const reply = await sendNinoMessage({ enxovalId, message, mode, fresh: mode === "box" || turns.length === 0 });
+      const reply = await sendNinoMessage({
+        enxovalId,
+        message,
+        mode,
+        fresh: mode === "box" || turns.length === 0,
+        ...(noticeChoice === "accepted" ? { noticeVersion: NINO_CONVERSATION_NOTICE_VERSION } : {}),
+      });
       if (version !== conversationVersion.current) return;
-      setTurns((current) => [...current, { id: ++turnId, role: "assistant", text: reply.text, proposals: reply.proposals }]);
+      setTurns((current) => [...current, { id: ++turnId, role: "assistant", text: reply.text, proposals: reply.proposals, replyId: reply.id }]);
       setStates((current) => {
         const next = { ...current };
         for (const proposal of reply.proposals) {
@@ -151,6 +180,31 @@ export function NinoAssistant({
       if (version === conversationVersion.current) {
         inputRef.current?.focus({ preventScroll: true });
       }
+    }
+  };
+
+  const chooseNotice = (choice: NoticeChoice) => {
+    setNoticeChoice(choice);
+    setNoticeReopened(choice === null);
+    try {
+      if (choice) localStorage.setItem(NINO_NOTICE_STORAGE_KEY, `${choice}:${NINO_CONVERSATION_NOTICE_VERSION}`);
+      else localStorage.removeItem(NINO_NOTICE_STORAGE_KEY);
+    } catch { /* Fica só em memória. */ }
+  };
+
+  const rate = async (turn: Turn, value: NinoRating) => {
+    if (!turn.replyId) return;
+    const previous = turn.rating ?? null;
+    const next = previous === value ? null : value;
+    const mark = (rating: NinoRating | null) =>
+      setTurns((current) => current.map((entry) => (entry.id === turn.id ? { ...entry, rating } : entry)));
+    setError("");
+    mark(next);
+    try {
+      await rateNinoReply(turn.replyId, next);
+    } catch {
+      mark(previous);
+      setError("Não deu para registrar a avaliação.");
     }
   };
 
@@ -220,6 +274,24 @@ export function NinoAssistant({
     openLockedRoomPaywall("nino");
   };
   const isEmpty = turns.length === 0;
+  const notice = (
+    <div className="nino-notice" role="note" aria-label="Aviso sobre as conversas">
+      <p>
+        {NINO_CONVERSATION_NOTICE}{" "}
+        <a href="/privacidade" target="_blank" rel="noreferrer">
+          Saiba mais
+        </a>
+      </p>
+      <div>
+        <Button variant="brand" size="brand" type="button" className="button button-dark button-small" onClick={() => chooseNotice("accepted")}>
+          Entendi
+        </Button>
+        <button type="button" className="nino-notice-decline" onClick={() => chooseNotice("declined")}>
+          Não guardar minhas mensagens
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <Dialog title="Pedir ao Nino" isOpen={Boolean(open)} onClose={onClose} className="nino-assistant-dialog">
@@ -248,6 +320,7 @@ export function NinoAssistant({
                   ? "Escreva do seu jeito. Eu preparo e você confirma antes de mudar a lista."
                   : "Pergunte sobre a sua lista ou peça uma mudança. Nada muda sem você confirmar."}
               </p>
+              {noticeChoice === null && notice}
               <div className="nino-suggestions">
                 {SUGGESTIONS[mode].map((suggestion) => (
                   <button key={suggestion} type="button" onClick={() => void send(suggestion)} disabled={sending}>
@@ -260,6 +333,24 @@ export function NinoAssistant({
             turns.map((turn) => (
               <div key={turn.id} className={`nino-turn nino-turn-${turn.role}`}>
                 <p className="nino-bubble">{turn.text}</p>
+                {turn.replyId && (
+                  <div className="nino-rating" role="group" aria-label="Avaliar esta resposta">
+                    {([["up", "Resposta útil", ThumbsUp], ["down", "Resposta não ajudou", ThumbsDown]] as const).map(
+                      ([value, label, Icon]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          aria-label={label}
+                          title={label}
+                          aria-pressed={turn.rating === value}
+                          onClick={() => void rate(turn, value)}
+                        >
+                          <Icon size={18} aria-hidden="true" />
+                        </button>
+                      ),
+                    )}
+                  </div>
+                )}
                 {turn.proposals?.map((proposal) => (
                   <ProposalCard
                     key={proposal.id}
@@ -284,6 +375,8 @@ export function NinoAssistant({
             </p>
           )}
         </div>
+
+        {!isEmpty && noticeReopened && noticeChoice === null && notice}
 
         {pending.length > 1 && (
           <Button
@@ -341,6 +434,17 @@ export function NinoAssistant({
             <ArrowUp size={18} aria-hidden="true" />
           </Button>
         </form>
+        {noticeChoice !== null && (
+          <p className="nino-notice-status">
+            {noticeChoice === "accepted"
+              ? `Conversas guardadas sem identificação por ${NINO_CONVERSATION_RETENTION_DAYS} dias`
+              : "O texto das suas mensagens não é guardado para melhorias"}
+            {" · "}
+            <button type="button" onClick={() => chooseNotice(null)}>
+              Mudar
+            </button>
+          </p>
+        )}
         {remaining !== null && (
           <p className={`nino-quota${remaining <= 3 ? " is-low" : ""}`}>
             {outOfRequests ? (
