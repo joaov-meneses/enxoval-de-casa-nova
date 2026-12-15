@@ -12,7 +12,8 @@ A tela Planejamento era uma página longa, com configurações, orçamento, etap
 - título "Faltam N meses para a chave", a previsão e o resumo do mês;
 - um cartão **Seu próximo passo** (primeira etapa em aberto, as que ficaram para trás antes), com **Marcar como feita** (aviso com **Desfazer**; a seguinte assume), **Ver detalhes** e, na etapa de medir, **Anotar medidas**;
 - atalhos **Minha mudança**, **Dinheiro** e **Ambientes e medidas**, e **Ver tudo até a chave**;
-- sem etapa em aberto, "Tudo em dia por aqui" com **Adicionar etapa**.
+- sem etapa em aberto, "Tudo em dia por aqui" com **Adicionar etapa**;
+- no celular (`< 640 px`), as ações dos cartões do início (`.plan-card .plan-actions`) empilham em largura total para manter alinhamento e hierarquia sem quebras tortas.
 
 ### Subtelas e endereços
 
@@ -106,7 +107,13 @@ Na mão, em 320, 375 e 425 px: informar a previsão, marcar o próximo passo e d
 
 ## Estado da validação
 
-Passou localmente em 13/12/2026 (após os ajustes finais de revisão e limpeza):
+Passou localmente após o ajuste de posicionamento mobile em `plan.css` (14/12/2026):
+
+- `lint`, `build`;
+- `npx playwright test tests/planning-journey.spec.ts` (`16/16`, em 320, 375 e 425 px, incluindo empilhamento uniforme das ações em `.plan-card.is-next`);
+- `test:handover-ui` (`320px` a `768px`).
+
+Passou localmente em 13/12/2026 (no commit anterior `fa1c27d` na `develop`):
 
 - `lint`, `build`, `test:app-routes` (6/6), `test:purchase-plan` (35/35), `test:room-suggestions` (4/4), `test:handover` (12/12), `test:analytics` (37/37);
 - Playwright com o app servido pelo Vite e a API simulada: 96/96 passando (`planning-journey`, `planning-interactions`, `purchase-scheduling`, `app-routes` com simulação Postman, `enxoval-value`, `shadcn-ui`, `housewarming`, `app-critique`);
