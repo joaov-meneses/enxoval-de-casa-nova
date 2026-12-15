@@ -578,7 +578,10 @@ test('avaliacao sem casos de seguranca nao mostra percentual', () => {
 
 test('proposta com dominio em nome e recusada sem texto adicional do modelo', async () => {
   const model = { create: async () => ({ stop_reason: 'tool_use', content: [{type:'tool_use', id:'a', name:'criar_item', input:{nome:'loja.app'}}], usage:{input_tokens:1,output_tokens:1} }) };
-  const turn = await runNinoTurn({ model, snapshot, profile: null, history: [], message:'adicione item', mode:'box', assess:noAssess, today:'2026-12-14' });
+  let assessCalls = 0;
+  const assess = async (...args) => { assessCalls++; return noAssess(...args); };
+  const turn = await runNinoTurn({ model, snapshot, profile: null, history: [], message:'adicione item', mode:'box', assess, today:'2026-12-14' });
+  assert.equal(assessCalls, 0);
   assert.equal(turn.outcome, 'refusal');
   assert.deepEqual(turn.proposals, []);
 });

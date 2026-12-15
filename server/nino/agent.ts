@@ -255,6 +255,12 @@ async function runLoop(input: NinoTurnInput, usage: NinoUsage): Promise<NinoTurn
         results.push({ type: 'tool_result', tool_use_id: use.id, content: `Limite de ${MAX_PROPOSALS} itens por pedido.`, is_error: true });
         continue;
       }
+      // Verifique novos nomes antes de encaminhar o item ao catalogo ou ao Jev.
+      const raw = use.input && typeof use.input === 'object' && !Array.isArray(use.input) ? use.input as Record<string, unknown> : {};
+      const names = use.name === 'criar_item' ? [raw.nome, raw.criar_ambiente === true ? raw.ambiente : undefined] : use.name === 'editar_item' ? [raw.novo_nome] : [];
+      if (names.some(name => typeof name === 'string' && !inspectNinoOutput(name))) {
+        return { text: FALLBACK_REFUSAL, proposals: [], outcome: 'refusal', tools, usage };
+      }
       const outcome = await runNinoTool(use.name, use.input, input.snapshot, input.assess);
       if (outcome.kind === 'proposal') {
         // Examine somente nomes novos produzidos pelo modelo; nomes existentes permanecem intactos.
