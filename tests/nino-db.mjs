@@ -362,6 +362,63 @@ try {
     "SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name IN ('nino_conversations', 'nino_turn_metrics')", [schema]);
   assert.ok(!stateColumns.rows.some((row) => /screen|room|tela|categor/.test(row.column_name)), "nenhuma coluna de tela");
   console.log("PASS: tela de vocabulário fechado, cômodo conferido no enxoval e nada disso gravado.");
+
+  // 16. Ferramentas da fase 4 (dados sob demanda): só o enxoval da sessão, papel respeitado e desfazer seguro.
+  await getPool().query("DELETE FROM nino_usage_daily");
+  base = await startApi();
+  await getPool().query("UPDATE enxovais SET monthly_budget_cents = 123400, move_date = '2027-06-10' WHERE id = $1", [enxovalId]);
+  await getPool().query("UPDATE enxovais SET monthly_budget_cents = 987600, move_date = '2027-09-09' WHERE id = $1", [otherHome.data.enxoval.id]);
+  const foreignSpace = "Espaço Secreto da Vizinha";
+  await getPool().query(
+    "INSERT INTO room_spaces (id, enxoval_id, category_id, kind, name, width_cm, depth_cm, height_cm, sort_order) VALUES ($1, $2, $3, 'nicho', $4, 111, 112, 113, 0)",
+    [randomUUID(), otherHome.data.enxoval.id, foreignRoomId, foreignSpace]);
+  const resultOf = (params) => params.messages.findLast((message) => Array.isArray(message.content) && message.content[0]?.type === "tool_result").content[0].content;
+  const readWith = async (name, input) => {
+    queue.push(use(name, input), say("Certo."));
+    const reply = await ask("consulta", { fresh: true });
+    assert.equal(reply.status, 200, JSON.stringify(reply.data));
+    return { reply, result: resultOf(seen.at(-1)) };
+  };
+  const profileRead = await readWith("ver_perfil_da_casa", {});
+  assert.match(profileRead.result, /1\.234,00/);
+  assert.match(profileRead.result, /10 de junho de 2027/);
+  assert.match(profileRead.result, /dono/);
+  assert.ok(!/9\.876|9 de setembro/.test(profileRead.result), "o teto e a data da outra conta nunca aparecem");
+  assert.ok(!profileRead.result.includes("salvador") && !profileRead.result.includes(OWNER_EMAIL) && !profileRead.result.includes(OWNER_NAME), "sem cidade, e-mail nem nome");
+  const spacesRead = await readWith("ver_medidas", {});
+  assert.ok(!spacesRead.result.includes(foreignSpace) && !spacesRead.result.includes("111"), "espaços da outra conta nunca aparecem");
+  const budgetRead = await readWith("orcamento", {});
+  assert.ok(!budgetRead.result.includes("9.876"));
+  console.log("PASS: as leituras da fase 4 vêm só do enxoval da sessão e sem dados pessoais.");
+
+  // Participante (rebaixamos a conta de teste para editor): lê, mas o Nino não propõe mudar a data da mudança.
+  await getPool().query("UPDATE enxoval_members SET role = 'editor' WHERE enxoval_id = $1 AND user_id = $2", [enxovalId, userId]);
+  queue.push(use("definir_data_da_mudanca", { data: "2027-08-01" }), say("Só o dono muda a data."));
+  const editorAsk = await ask("muda a data da mudança para 1 de agosto de 2027", { fresh: true });
+  assert.equal(editorAsk.status, 200, JSON.stringify(editorAsk.data));
+  assert.deepEqual(editorAsk.data.proposals, [], "participante não recebe proposta de data");
+  assert.match(resultOf(seen.at(-1)), /dono/);
+  await getPool().query("UPDATE enxoval_members SET role = 'owner' WHERE enxoval_id = $1 AND user_id = $2", [enxovalId, userId]);
+  queue.push(use("definir_data_da_mudanca", { data: "2027-08-01" }), say("Proponho a nova data."));
+  const ownerAsk = await ask("muda a data da mudança para 1 de agosto de 2027", { fresh: true });
+  assert.equal(ownerAsk.data.proposals.length, 1);
+  assert.deepEqual(ownerAsk.data.proposals[0].action, { type: "move_date", date: "2027-08-01", previous: "2027-06-10" });
+  assert.equal((await getPool().query("SELECT move_date::text AS d FROM enxovais WHERE id = $1", [enxovalId])).rows[0].d.slice(0, 10), "2027-06-10", "a proposta não grava");
+  console.log("PASS: só o dono recebe proposta de data da mudança, e nada é gravado antes de confirmar.");
+
+  // DELETE /categories/:id?onlyIfEmpty=1: o desfazer de criar ambiente não apaga o que outra pessoa pôs lá.
+  const fresh = await call("/categories", "POST", { enxovalId, name: "Varanda nova" });
+  assert.equal(fresh.status, 201, JSON.stringify(fresh.data));
+  const withItem = await call("/items", "POST", { enxovalId, name: "Cadeira de varanda", categoryId: fresh.data.id });
+  assert.equal(withItem.status, 201, JSON.stringify(withItem.data));
+  const refused = await call(`/categories/${fresh.data.id}?enxovalId=${enxovalId}&onlyIfEmpty=1`, "DELETE");
+  assert.equal(refused.status, 409, JSON.stringify(refused.data));
+  assert.match(refused.data.error ?? refused.data.message ?? "", /itens/);
+  assert.equal((await getPool().query("SELECT 1 FROM items WHERE id = $1", [withItem.data.item.id])).rowCount, 1, "o item continua lá");
+  assert.equal((await call(`/items/${withItem.data.item.id}?enxovalId=${enxovalId}`, "DELETE")).status, 204);
+  assert.equal((await call(`/categories/${fresh.data.id}?enxovalId=${enxovalId}&onlyIfEmpty=1`, "DELETE")).status, 204);
+  assert.equal((await getPool().query("SELECT 1 FROM categories WHERE id = $1", [fresh.data.id])).rowCount, 0);
+  console.log("PASS: desfazer criar ambiente só apaga ambiente vazio (409 com itens, 204 sem).");
 } finally {
   delete process.env.NINO_ENABLED;
   delete process.env.NINO_DAILY_BUDGET_USD;
