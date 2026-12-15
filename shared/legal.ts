@@ -1,7 +1,7 @@
 export const SUPPORT_EMAIL = 'contato@devspot.com.br';
 export const LEGAL_UPDATED = '6 de novembro de 2026';
-/** A política de privacidade mudou depois dos termos (Nino com Claude, histórico de 30 min e conversas sem identificação por 30 dias). */
-export const PRIVACY_UPDATED = '14 de dezembro de 2026';
+/** A política de privacidade mudou depois dos termos (Nino com Claude, histórico de 30 min e conversas sem identificação por 30 dias; em 15/12/2026, o Nino passou a consultar planejamento, orçamento e medidas). */
+export const PRIVACY_UPDATED = '15 de dezembro de 2026';
 export const MERCHANT = {
   name: 'DEVSPOT TECNOLOGIA LTDA',
   cnpj: '62.429.185/0001-01',

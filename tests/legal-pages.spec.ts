@@ -54,4 +54,6 @@ test('a privacidade diz o que se guarda das conversas com o Nino e os limites', 
   await expect(main).toContainText('administração do Casa Mia');
   await expect(main).toContainText('tela do app');
   await expect(main).toContainText('não vão à TypeSafe');
+  await expect(main).toContainText('teto mensal');
+  await expect(main).toContainText('medidas anotadas');
 });

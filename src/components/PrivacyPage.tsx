@@ -261,12 +261,22 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
           cadastro. A Anthropic opera fora do Brasil.
         </p>
         <p>
+          Quando você pergunta sobre a casa, o orçamento, o plano de compras ou as
+          medidas, o Nino consulta esses dados no nosso servidor e envia à Anthropic
+          só o necessário para responder: a data da mudança, o teto mensal de gasto,
+          os totais e as faixas de referência por período, as semanas sugeridas de
+          compra, as medidas anotadas dos ambientes e dos itens, com os nomes dos
+          espaços, e se você é dono do enxoval ou participa dele. Não enviamos a
+          cidade, parcelas, meio de pagamento, loja, links, quem deu presentes,
+          documentos, notas fiscais, convidados nem dados do condomínio.
+        </p>
+        <p>
           Junto do pedido, enviamos também à Anthropic qual tela do app está aberta
           (por exemplo, Planejamento) e, se houver, o nome do ambiente aberto nela,
           para o Nino entender pedidos como "o que falta aqui". Esses dados não vão
           à TypeSafe, e a tela e o ambiente não são guardados à parte com a conversa. A
-          resposta do Nino, porém, pode citar o nome do ambiente, e então ele fica no
-          texto guardado.
+          resposta do Nino, porém, pode citar o nome do ambiente, valores, datas e
+          medidas, e então eles ficam no texto guardado.
         </p>
         <p>
           As falas recentes da conversa com o Nino ficam no nosso servidor por até
