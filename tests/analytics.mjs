@@ -77,6 +77,12 @@ test('nino_opened só leva entry, mode e screen dos vocabulários fechados', () 
   assert.deepEqual(allowedProperties('nino_opened', { entry: 'PRIVATE_TEXT', mode: 'PRIVATE_TEXT', screen: 'Quarto da Ana' }), {});
 });
 
+test('nino_action só leva ferramenta, desfecho e modo dos vocabulários fechados', () => {
+  for (const tool of ['criar_item', 'criar_ambiente', 'renomear_ambiente', 'anotar_medidas', 'definir_data_da_mudanca'])
+    assert.deepEqual(allowedProperties('nino_action', { tool, outcome: 'confirmed', mode: 'chat', room: 'PRIVATE_TEXT' }), { tool, outcome: 'confirmed', mode: 'chat' });
+  assert.deepEqual(allowedProperties('nino_action', { tool: 'Quarto da Ana', outcome: '2027-03-10', mode: 'PRIVATE_TEXT' }), {});
+});
+
 test('Nino outcomes use fixed vocabularies, never names from the answer', () => {
   const s = sink();
   recordApiSuccess(s, '/api/ai/assess-item', 'POST', { name: 'Private' }, { available: true, source: 'catalog', catalogItem: { name: 'Private' }, environment: null, redundancy: { overlapsWith: 'Private' } });

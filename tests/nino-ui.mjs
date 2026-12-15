@@ -23,6 +23,125 @@ async function assertFits(page, label) {
   assert.deepEqual(report.outside, [], `${label}: nada do diálogo fica fora da tela`);
 }
 
+/** Os cartões da casa (ambiente, medidas e data): cabem, têm alvo de 44 px, gravam pelas rotas de sempre e desfazem. */
+async function homeCards(width) {
+  const page = await browser.newPage({ viewport: { width, height: width >= 768 ? 900 : 640 }, reducedMotion: 'reduce' });
+  const home = { id: 'home', name: 'Nossa casa nova', ownerId: 'owner', role: 'owner', discountCents: 0, moveDate: '2027-01-24', state: 'BA', city: null, spendingTier: 'equilibrado' };
+  const sofa = {
+    id: 'item-1', name: 'Sofá', categoryId: 'living', category: 'Sala', checked: false, status: 'researching', link: '', description: '',
+    priceCents: null, quantity: 1, discountCents: 0, sortOrder: 0, buyWeek: null, priceCategory: null, priority: null, timing: null, updatedAt: '2026-12-13T12:00:00Z',
+  };
+  const ref = { id: 'living', name: 'Sala' };
+  const proposals = [
+    { id: 'r1', tool: 'criar_ambiente', summary: 'Criar o ambiente Varanda gourmet com churrasqueira', action: { type: 'create_room', name: 'Varanda gourmet com churrasqueira' } },
+    { id: 'r2', tool: 'renomear_ambiente', summary: 'Renomear Sala para Sala de estar e de jantar integrada', action: { type: 'rename_room', category: ref, name: 'Sala de estar e de jantar integrada' } },
+    { id: 'm1', tool: 'anotar_medidas', summary: 'Anotar medidas de Porta ou passagem (Sala): 90 × 210 × ? cm', action: { type: 'measure', target: 'space', category: ref, space: { id: null, kind: 'porta', name: 'Porta ou passagem' }, item: null, dimensions: { widthCm: 90, heightCm: 210, depthCm: null } } },
+    { id: 'm2', tool: 'anotar_medidas', summary: 'Anotar medidas de Sofá: 210 × 90 × 95 cm', action: { type: 'measure', target: 'item', category: ref, space: null, item: { id: 'item-1', name: 'Sofá' }, dimensions: { widthCm: 210, heightCm: 90, depthCm: 95 } } },
+    { id: 'd1', tool: 'definir_data_da_mudanca', summary: 'Mudar a data da mudança para 10 de março de 2027', action: { type: 'move_date', date: '2027-03-10', previous: '2027-01-24' } },
+  ].map((proposal) => ({ ...proposal, warnings: [] }));
+  const writes = [];
+  let roomHasItems = false;
+  await page.route('**/api/**', (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    const method = route.request().method();
+    const body = method === 'GET' || method === 'DELETE' ? undefined : route.request().postDataJSON();
+    if (path === '/api/bootstrap') return route.fulfill({ json: {
+      user: { id: 'owner', name: 'Ana', email: 'ana@example.invalid', plan: 'paid', isGuest: false, onboardingCompleted: true },
+      enxovais: [home], activeEnxoval: home, members: [], categories: [{ ...ref, sortOrder: 0 }], items: [sofa],
+    } });
+    if (path === '/api/nino/status') return route.fulfill({ json: { available: true, dailyLimit: null, remainingToday: null } });
+    if (path === '/api/nino/message') return route.fulfill({ json: { id: '55555555-5555-4555-8555-555555555555', text: 'Confere antes de eu salvar?', remainingToday: null, proposals } });
+    if (path === '/api/enxovais/home/fit') return route.fulfill({ json: { spaces: [], measurements: [] } });
+    if (method !== 'GET' && /^\/api\/(categories|spaces|items|enxovais)/.test(path)) writes.push({ method, path: `${path}${url.search}`, body });
+    if (path === '/api/categories' && method === 'POST') return route.fulfill({ status: 201, json: { id: 'balcony', name: body.name, sortOrder: 1 } });
+    if (path === '/api/categories/balcony' && method === 'DELETE')
+      return roomHasItems ? route.fulfill({ status: 409, json: { error: 'O ambiente já tem itens; não dá para desfazer.' } }) : route.fulfill({ status: 204 });
+    if (path === '/api/categories/living' && method === 'PATCH') return route.fulfill({ json: { id: 'living', name: body.name, sortOrder: 0 } });
+    if (path === '/api/categories/living/spaces') return route.fulfill({ status: 201, json: { id: 'door', categoryId: 'living', sortOrder: 0, ...body } });
+    if (path === '/api/spaces/door') return route.fulfill({ status: 204 });
+    if (path === '/api/items/item-1/measurements') return route.fulfill({ json: {
+      measurement: body.widthCm === null ? null : { itemId: 'item-1', ...body },
+    } });
+    if (path === '/api/enxovais/home' && method === 'PATCH') return route.fulfill({ json: { ...home, ...body } });
+    return route.fulfill({ json: {} });
+  });
+  await page.goto(`${process.env.NINO_UI_URL ?? 'http://localhost:3000'}/app`);
+  await page.locator('.workspace-app').waitFor();
+  await page.locator('.mobile-bottom-nav').getByRole('button', { name: 'Meu enxoval', exact: true }).click();
+  await page.locator('[data-item-id="item-1"]').first().waitFor();
+  await expect(async () => {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect(page.locator('.mobile-fab-add')).not.toHaveAttribute('data-yield', /.*/, { timeout: 500 });
+  }).toPass();
+  await page.getByRole('button', { name: 'Adicionar item ou ambiente', exact: true }).click();
+  await page.getByRole('button', { name: /Pedir ao Nino/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Pedir ao Nino' });
+  await dialog.getByLabel('Seu pedido ao Nino').fill('arruma a casa');
+  await dialog.getByRole('button', { name: 'Enviar pedido ao Nino', exact: true }).click();
+  const cards = dialog.locator('.nino-card');
+  await expect(cards).toHaveCount(5);
+  await expect(dialog.getByText('Ambiente novo', { exact: true })).toBeVisible();
+  await expect(cards.nth(1).locator('dd')).toHaveText(['Sala', 'Sala de estar e de jantar integrada']);
+  await expect(cards.nth(4)).toContainText('antes: 24 de janeiro de 2027');
+
+  const assertTargets = async (label) => {
+    await assertFits(page, label);
+    for (const button of await dialog.locator('.nino-card button, .nino-confirm-all').all()) {
+      await button.scrollIntoViewIfNeeded();
+      const box = await button.boundingBox();
+      assert.ok(box.height >= 44, `${label}: alvo de 44 px (${await button.textContent()}: ${box.height})`);
+    }
+  };
+  await assertTargets(`${width}px cartões da casa`);
+
+  // Confirma de baixo para cima e desfaz na mesma ordem: a sala só muda de nome depois das medidas.
+  const done = (text) => dialog.locator('.nino-card.is-done').filter({ hasText: text });
+  const steps = [
+    { index: 4, text: 'Mudança marcada para 10 de março de 2027.' },
+    { index: 3, text: 'Medidas de Sofá anotadas.' },
+    { index: 2, text: 'Medidas de Porta ou passagem anotadas em Sala.' },
+    { index: 1, text: 'Sala agora se chama Sala de estar e de jantar integrada.' },
+    { index: 0, text: 'Ambiente Varanda gourmet com churrasqueira criado.' },
+  ];
+  for (const step of steps) {
+    // Os cartões acima ainda estão abertos, então a posição deles não muda.
+    await dialog.locator('.nino-card').nth(step.index).getByRole('button', { name: 'Confirmar', exact: true }).click();
+    await done(step.text).waitFor();
+  }
+  await assertTargets(`${width}px cartões confirmados`);
+  assert.deepEqual(writes.map(({ method, path }) => `${method} ${path}`), [
+    'PATCH /api/enxovais/home',
+    'PUT /api/items/item-1/measurements',
+    'POST /api/categories/living/spaces',
+    'PATCH /api/categories/living',
+    'POST /api/categories',
+  ]);
+  assert.deepEqual(writes[0].body, { moveDate: '2027-03-10' });
+  writes.length = 0;
+
+  // Desfazer do ambiente recusado porque alguém já pôs item nele: a mensagem fica dentro do painel.
+  roomHasItems = true;
+  await done(steps[4].text).getByRole('button', { name: 'Desfazer' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('O ambiente já tem itens; não dá para desfazer.');
+  await assertFits(page, `${width}px desfazer recusado`);
+  roomHasItems = false;
+  for (const step of [...steps].reverse()) await done(step.text).getByRole('button', { name: 'Desfazer' }).click();
+  await expect(dialog.getByText('Desfeito. Voltou como estava.')).toHaveCount(5);
+  assert.deepEqual(writes.map(({ method, path }) => `${method} ${path}`), [
+    'DELETE /api/categories/balcony?enxovalId=home&onlyIfEmpty=1',
+    'DELETE /api/categories/balcony?enxovalId=home&onlyIfEmpty=1',
+    'PATCH /api/categories/living',
+    'DELETE /api/spaces/door',
+    'PUT /api/items/item-1/measurements',
+    'PATCH /api/enxovais/home',
+  ]);
+  assert.equal(writes[2].body.name, 'Sala');
+  assert.equal(writes[4].body.widthCm, null);
+  assert.deepEqual(writes[5].body, { moveDate: '2027-01-24' });
+  await page.close();
+}
+
 try {
   for (const width of WIDTHS) {
     const page = await browser.newPage({ viewport: { width, height: width >= 768 ? 900 : 640 }, reducedMotion: 'reduce' });
@@ -206,6 +325,10 @@ try {
     }
     console.log(`PASS: Nino cabe na tela, confirma e desfaz em ${width}px.`);
     await page.close();
+  }
+  for (const width of WIDTHS) {
+    await homeCards(width);
+    console.log(`PASS: cartões de ambiente, medidas e data em ${width}px.`);
   }
 } finally {
   await browser.close();
