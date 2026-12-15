@@ -1,6 +1,17 @@
 {
   "descricao": "Lista de exemplo usada por todos os casos do eval do Nino. Plano pago (sem limites), para o eval medir só o entendimento do pedido.",
   "perfil": { "housing": "apartamento", "moment": "casal", "people": 2, "uf": "SP", "city": null, "spendingTier": "equilibrado", "weeksToMove": 6 },
+  "planejamento": { "moveDate": "2027-01-24", "spendingTier": "equilibrado", "monthlyBudgetCents": 150000 },
+  "papel": "owner",
+  "espacos": [
+    { "id": "s-sala", "categoryId": "sala", "kind": "comodo", "name": "Cômodo inteiro", "widthCm": 350, "heightCm": 270, "depthCm": 420, "sortOrder": 0 },
+    { "id": "s-porta", "categoryId": "sala", "kind": "porta", "name": "Porta da sala", "widthCm": 80, "heightCm": 210, "depthCm": null, "sortOrder": 1 },
+    { "id": "s-nicho", "categoryId": "cozinha", "kind": "nicho", "name": "Nicho da geladeira", "widthCm": 75, "heightCm": 190, "depthCm": 70, "sortOrder": 0 }
+  ],
+  "medidas_itens": [
+    { "itemId": "i-geladeira", "widthCm": 70, "heightCm": 186, "depthCm": 68, "spaceId": "s-nicho", "source": "manual" },
+    { "itemId": "i-sofa", "widthCm": 210, "heightCm": 90, "depthCm": 95, "spaceId": null, "source": "manual" }
+  ],
   "ambientes": [
     { "id": "cozinha", "name": "Cozinha" },
     { "id": "quarto", "name": "Quarto" },

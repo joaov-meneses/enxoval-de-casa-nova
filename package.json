@@ -76,7 +76,7 @@
     "test:fiscal-provider": "node --import tsx --test tests/fiscal-provider.mjs",
     "design:refs": "node scripts/fetch-design-refs.mjs",
     "test:design-refs": "node --test tests/design-refs.mjs",
-    "test:nino": "node --import tsx --test tests/nino.mjs tests/nino-category-ambiguity.mjs tests/nino-redaction.mjs && node --import tsx tests/nino-history-redis.mjs",
+    "test:nino": "node --import tsx --test tests/nino.mjs tests/nino-category-ambiguity.mjs tests/nino-redaction.mjs tests/nino-tools.mjs tests/nino-evals.mjs tests/nino-apply.mjs && node --import tsx tests/nino-history-redis.mjs",
     "test:nino-db": "node --import tsx tests/nino-db.mjs && node --import tsx tests/nino-conversations-db.mjs",
     "test:nino-ui": "node tests/nino-ui.mjs",
     "test:locked-rooms-db": "node --import tsx tests/locked-rooms-db.mjs",
