@@ -1,3 +1,5 @@
+import { setNinoClassifierForTests } from '../server/nino/agent.ts';
+setNinoClassifierForTests(async () => 'permitido');
 import { toolData } from '../server/nino/user-text.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';

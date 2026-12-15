@@ -200,3 +200,5 @@ Componente `src/components/FeatureCarousel.tsx`. Hoje nenhuma tela o importa (ó
 Ficaram de fora: descontos e cashback (cabe no slide 6), importar planilha (nicho) e Central de ajuda. O Chá de Casa Nova não entrou porque a tela não existe.
 
 - 13/12/2026: onboarding ? a roleta preserva o estado selecionado durante a anima??o e o cabe?alho desktop tem regi?o acess?vel identificada.
+
+- 14/12/2026: política de privacidade explica a classificação das mensagens do Nino pela TypeSafe e os limites do mascaramento.

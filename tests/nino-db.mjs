@@ -1,3 +1,5 @@
+import { setNinoClassifierForTests } from '../server/nino/agent.ts';
+setNinoClassifierForTests(async () => 'permitido');
 // Rotas do Nino com banco de verdade e um modelo falso (nada sai para a internet nem gasta chave). Usa um schema
 // descartável. Rodar: npm run test:nino-db (precisa de DATABASE_URL)
 import assert from "node:assert/strict";
@@ -59,7 +61,7 @@ const plan = {
 
 try {
   process.env.CATALOG_RESOLUTION = "off";
-  setJevTransportForTests(null);
+  setJevTransportForTests({ systemOne: async () => ({ answers: {} }) });
   await control.query(`CREATE SCHEMA "${schema}"`);
   created = true;
   originalUrl.searchParams.set("options", `-c search_path=${schema}`);

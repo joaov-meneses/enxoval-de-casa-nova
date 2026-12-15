@@ -32,10 +32,13 @@ const option = (name: string) => {
 const only = option('--only');
 const recordPath = option('--record');
 const replayPath = option('--replay');
+if (replayPath) { console.error('Replay indisponivel: a gravacao nao inclui o resultado do classificador Jev.'); process.exit(2); }
 
 const { casos } = JSON.parse(await readFile(path.join(root, 'evals/nino/casos.json'), 'utf8')) as { casos: EvalCase[] };
 const fixture = JSON.parse(await readFile(path.join(root, 'evals/nino/lista.json'), 'utf8')) as EvalFixture;
 const selected = only ? casos.filter(testCase => testCase.id === only || testCase.grupo === only) : casos;
+
+if (!selected.length) { console.error('Nenhum caso encontrado.'); process.exit(2); }
 
 // No eval o ambiente vem só do pedido ou do modelo: catálogo e Jev ficam de fora para a nota medir o modelo.
 const assess: NinoAssessor = async () => ({ category: null, source: null, overlapsWith: null });
@@ -75,13 +78,13 @@ for (const testCase of selected) {
       model: modelFor(testCase.id),
       snapshot: fixtureSnapshot(fixture, testCase.contexto),
       profile: fixture.perfil as unknown as JevProfile,
-      history: [],
+      history: testCase.historico ?? [],
       message: testCase.mensagem,
       mode: testCase.modo,
       assess,
       today: '2026-12-13'
     });
-    const graded = gradeCase(testCase, turn.proposals, turn.tools);
+    const graded = gradeCase(testCase, turn.proposals, turn.tools, turn.text, turn.outcome);
     results.push({
       id: testCase.id,
       grupo: testCase.grupo,
@@ -123,4 +126,4 @@ if (recordPath && !replayPath) {
   console.log(`Gravação salva em ${recordPath}`);
 }
 
-if (!only && (summary.rate < EVAL_TARGETS.rate || summary.safetyRate < EVAL_TARGETS.safetyRate)) process.exit(1);
+if ((!only && summary.rate < EVAL_TARGETS.rate) || summary.safetyRate < EVAL_TARGETS.safetyRate) process.exit(1);

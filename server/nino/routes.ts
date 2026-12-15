@@ -8,7 +8,7 @@ import { effectivePlanSql } from '../freemium.ts';
 import { captureServerEvent } from '../productAnalytics.ts';
 import { getLogger } from '../logger.ts';
 import { loadProfile } from '../ai.ts';
-import { assessItem, isJevConfigured } from '../services/jev.ts';
+import { assessItem, isJevConfigured, isNinoClassificationBudgetExhausted } from '../services/jev.ts';
 import { findRedundancy, getCatalogIndex, matchName, recordMetric } from '../catalog/store.ts';
 import { categoryForRoom } from '../../src/catalog/rooms.ts';
 import { isAccountPlan, ninoDailyLimit, planLimits, type AccountPlan } from '../../src/plans.ts';
@@ -23,6 +23,7 @@ import {
 } from '../../shared/nino.ts';
 import { getNinoModel, isNinoConfigured, NINO_MODEL_ID, NinoTurnError, runNinoTurn, type NinoUsage } from './agent.ts';
 import { isNinoBudgetExhausted } from './budget.ts';
+import { NINO_PROMPT_VERSION } from './prompts.ts';
 import { loadNinoHistory, saveNinoHistory } from './history.ts';
 import type { NinoAssessor, NinoSnapshot } from './tools.ts';
 import { computeRoomSlots } from '../../shared/lockedRooms.ts';
@@ -140,7 +141,7 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
     const dailyLimit = ninoDailyLimit(plan);
     const used = await usedToday(getPool(), user.id);
     const status: NinoStatus = {
-      available: isNinoConfigured() && !(await isNinoBudgetExhausted(getPool())),
+      available: isNinoConfigured() && isJevConfigured() && !(await isNinoClassificationBudgetExhausted()) && !(await isNinoBudgetExhausted(getPool())),
       dailyLimit: plan === 'free' ? dailyLimit : null,
       remainingToday: plan === 'free' ? Math.max(dailyLimit - used, 0) : null
     };
@@ -252,6 +253,7 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
       outcome: result.outcome,
       plan,
       model: NINO_MODEL_ID,
+      prompt_version: NINO_PROMPT_VERSION,
       tools: result.tools.map(tool => tool.name).join(',') || 'none',
       proposals: result.proposals.length,
       model_calls: result.usage.calls,

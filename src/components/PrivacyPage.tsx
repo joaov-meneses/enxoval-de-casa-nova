@@ -240,6 +240,10 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
           clima da sua região, o perfil de gasto, o prazo da mudança e as
           preferências que você marcou no início: preocupações, objetivos no app,
           itens que já tem e o tipo de lista.
+          Para avaliar a segurança de cada pedido, enviamos também o texto da
+          mensagem à TypeSafe, após tentar ocultar e-mails e sequências
+          numéricas que possam conter dados pessoais. Essa proteção não
+          identifica todos os dados: evite enviar senhas, documentos e informações sensíveis.
         </p>
         <p>
           Para entender o que você escreve e responder, o Nino usa o modelo Claude,

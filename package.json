@@ -17,7 +17,7 @@
     "dev:full": "npm run db:up && npm run dev",
     "dev:portless": "node scripts/dev-portless.mjs",
     "dev:full:portless": "npm run db:up && npm run dev:portless",
-    "build": "vite build && esbuild server/index.ts --bundle --platform=node --packages=external --format=esm --sourcemap=external --outfile=dist/server.js && node scripts/copy-fiscal-schemas.mjs",
+    "build": "vite build && esbuild server/index.ts --bundle --platform=node --packages=external --format=esm --sourcemap=external --outfile=dist/server.js && node scripts/copy-fiscal-schemas.mjs && node scripts/copy-nino-soul.mjs",
     "start": "node dist/server.js --production",
     "db:migrate": "tsx server/migrate.ts",
     "track-prices": "tsx server/workers/track-prices.ts",

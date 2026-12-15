@@ -88,7 +88,8 @@ export function acceptReading(input: unknown, excerpt: string): { dimensions: Di
   const dimensions: Dimensions = { widthCm: read('largura_cm'), heightCm: read('altura_cm'), depthCm: read('profundidade_cm') };
   if (!hasAnyDimension(dimensions)) return { dimensions: null, sourceText: null };
   const quote = typeof raw.frase_fonte === 'string' ? raw.frase_fonte.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
-  return { dimensions, sourceText: quote || null };
+  const normalizedExcerpt = excerpt.replace(/\s+/g, ' ').trim();
+  return { dimensions, sourceText: quote && normalizedExcerpt.includes(quote) ? quote : null };
 }
 
 /** Uma chamada ao modelo. Lança erro quando o provedor falha (a rota devolve a leitura à cota). */

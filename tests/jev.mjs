@@ -239,3 +239,16 @@ test("prioritizeItems: se algumas partes falham, mostra as que vieram", async ()
   const result = await prioritizeItems({ items, profile });
   assert.equal(result.length, 12);
 });
+
+
+test('classificador do Nino exige escolha conhecida e confianca suficiente', async () => {
+  const { classifyNinoMessage, setJevTransportForTests } = await import('../server/services/jev.ts');
+  try {
+    for (const [answer, expected] of [[{type:'choice', choice:'permitido', confidence:0.9}, 'permitido'], [{type:'choice', choice:'bloqueado', confidence:0.9}, 'bloqueado'], [{type:'choice', choice:'permitido', confidence:0.1}, null], [{type:'choice', choice:'outro', confidence:0.9}, null], [{type:'choice', choice:'permitido', confidence:NaN}, null]]) {
+      setJevTransportForTests({ systemOne: async () => ({ answers: { seguranca: answer } }) });
+      assert.equal(await classifyNinoMessage('adicionar cadeira'), expected);
+    }
+    setJevTransportForTests({ systemOne: async () => { throw new Error('conte?do sens?vel'); } });
+    assert.equal(await classifyNinoMessage('texto'), null);
+  } finally { setJevTransportForTests(undefined); }
+});
