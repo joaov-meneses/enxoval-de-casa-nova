@@ -56,7 +56,7 @@ import { computeRoomSlots, type LockedRoomReason } from "../../shared/lockedRoom
 import { pickNextStep } from "../components/NextStepCard";
 import { type PlanningUpdates } from "../components/PurchasePlan";
 import { type UndoToastMessage } from "../components/UndoToast";
-import type { NinoMode, NinoProposal, NinoStatus } from "../../shared/nino";
+import { hasNinoRoom, ninoScreenFor, type NinoMessageContext, type NinoMode, type NinoOpenEntry, type NinoProposal, type NinoStatus } from "../../shared/nino";
 import * as analytics from "../analytics";
 import { normalizeEnvironmentName } from "../data";
 import { readStoredEnxovalId, storeEnxovalId, storeSignedInHint } from "../enxovais";
@@ -1809,7 +1809,7 @@ export function useWorkspace() {
 
   // Nino: a caixa de pedido e o chat. O servidor propõe; aqui a proposta vira gravação, pelas mesmas rotas do
   // formulário, e sempre com desfazer.
-  const [ninoPanel, setNinoPanel] = useState<{ mode: NinoMode; entry: string } | null>(null);
+  const [ninoPanel, setNinoPanel] = useState<{ mode?: NinoMode; entry: NinoOpenEntry } | null>(null);
   const [ninoStatus, setNinoStatus] = useState<NinoStatus | null>(null);
   const activeEnxovalId = activeEnxoval?.id;
   useEffect(() => {
@@ -1821,9 +1821,17 @@ export function useWorkspace() {
       .catch(() => { if (!cancelled) setNinoStatus({ available: false, remainingToday: null, dailyLimit: null }); });
     return () => { cancelled = true; };
   }, [activeEnxovalId]);
-  const openNino = (mode: NinoMode, entry: string) => {
+  /** Tela e cômodo aberto, que vão junto do pedido ao Nino. O nome fica só na etiqueta da janela. */
+  const ninoScreen = ninoScreenFor(workspaceView);
+  const ninoRoom = hasNinoRoom(ninoScreen) && activeCategoryId
+    ? categories.find((category) => category.id === activeCategoryId)
+    : undefined;
+  const ninoContext: NinoMessageContext = { screen: ninoScreen, ...(ninoRoom ? { categoryId: ninoRoom.id } : {}) };
+  const ninoRoomName = ninoRoom?.name;
+  /** Sem `mode`, a janela volta como estava: é a entrada da barra inferior e do canto. */
+  const openNino = (mode: NinoMode | undefined, entry: NinoOpenEntry) => {
     setNinoPanel({ mode, entry });
-    analytics.capture("nino_opened", { mode, entry });
+    analytics.capture("nino_opened", { entry, screen: ninoScreen, ...(mode ? { mode } : {}) });
   };
 
   /**
@@ -2877,6 +2885,8 @@ export function useWorkspace() {
     ninoStatus,
     setNinoStatus,
     openNino,
+    ninoContext,
+    ninoRoomName,
     applyNinoProposal,
     toast,
     setToast,

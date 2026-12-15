@@ -13,7 +13,6 @@ ITEM_STATUSES,
 type ItemStatus,
 } from "../itemStatus";
 import { AddChoiceDialog } from "./AddChoiceDialog";
-import { NinoAssistant } from "./NinoAssistant";
 import { PasteListDialog } from "./PasteListDialog";
 import { AddItemModal } from "./AddItemModal";
 import { Dialog } from "./Dialog";
@@ -58,13 +57,9 @@ type DialogWorkspace = Pick<
   | "openLeaveEnxoval"
   | "handleLogout"
   | "isAddChoiceOpen"
-  | "setIsAddChoiceOpen"
-  | "ninoPanel"
-  | "setNinoPanel"
-  | "ninoStatus"
-  | "setNinoStatus"
-  | "openNino"
-  | "applyNinoProposal"
+  | "setIsAddChoiceOpen"
+  | "ninoStatus"
+  | "openNino"
   | "setIsAddModalOpen"
   | "openCreateCategory"
   | "categoryToRename"
@@ -210,13 +205,9 @@ export function WorkspaceDialogs({
     openLeaveEnxoval,
     handleLogout,
     isAddChoiceOpen,
-    setIsAddChoiceOpen,
-    ninoPanel,
-    setNinoPanel,
-    ninoStatus,
-    setNinoStatus,
-    openNino,
-    applyNinoProposal,
+    setIsAddChoiceOpen,
+    ninoStatus,
+    openNino,
     setIsAddModalOpen,
     openCreateCategory,
     categoryToRename,
@@ -395,17 +386,6 @@ export function WorkspaceDialogs({
           activeCategoryId={activeCategoryId}
           onRefresh={handleRefresh}
           showToast={showToast}
-        />
-      )}
-      {activeEnxoval && (
-        <NinoAssistant
-          open={ninoPanel}
-          onClose={() => setNinoPanel(null)}
-          enxovalId={activeEnxoval.id}
-          categories={categories}
-          status={ninoStatus}
-          onStatus={setNinoStatus}
-          onApply={applyNinoProposal}
         />
       )}
       <Dialog

@@ -11,14 +11,16 @@ const BOUNCE_MARGIN = 8;
 /**
  * Faz o botão flutuante "ceder" (atributo data-yield no próprio botão) só no topo da página e só quando ele cobriria
  * um dos controles de FAB_AVOID. Sem setState: o atributo é aplicado direto no elemento, em scroll (rAF), resize e
- * mudança do layout. Só age no celular/tablet (max-width: 1023px).
+ * mudança do layout. Por padrão só age no celular/tablet (max-width: 1023px); o botão de canto do Nino passa a
+ * própria faixa de tela e os próprios controles.
  */
 export function useFabYield(
   ref: RefObject<HTMLElement | null>,
   deps: unknown[],
+  { media = "(max-width: 1023px)", avoid = FAB_AVOID }: { media?: string; avoid?: string } = {},
 ) {
   useEffect(() => {
-    const mq = window.matchMedia("(max-width: 1023px)");
+    const mq = window.matchMedia(media);
     let frame = 0;
 
     const compute = () => {
@@ -42,7 +44,7 @@ export function useFabYield(
         const right = r.right - dx + BOUNCE_MARGIN;
         const top = r.top - dy - BOUNCE_MARGIN;
         const bottom = r.bottom - dy + BOUNCE_MARGIN;
-        shouldYield = Array.from(document.querySelectorAll(FAB_AVOID)).some(
+        shouldYield = Array.from(document.querySelectorAll(avoid)).some(
           (el) => {
             const b = el.getBoundingClientRect();
             return (

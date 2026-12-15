@@ -3,6 +3,7 @@ import { Button } from "@/src/components/ui/button";
 import { motion,MotionConfig } from "motion/react";
 import React,{ lazy,Suspense,useEffect,useRef } from "react";
 import { DesktopActionsMenu } from "./components/DesktopActionsMenu";
+import { NinoDock, NinoNavButton } from "./components/NinoDock";
 import { ProfileDialog } from "./components/ProfileDialog";
 import { SubscriptionAccess } from "./components/SubscriptionAccess";
 import {
@@ -960,6 +961,7 @@ export default function App() {
                 onClick={() => { setWorkspaceView('housewarming'); window.scrollTo({ top: 0 }); }} disabled={!hasEnxoval}>
                 <Gift size={20} /> <span>Chá de casa</span>
               </Button>
+              <NinoNavButton workspace={workspace} />
             </nav>
             <Button
               variant="brand"
@@ -977,6 +979,7 @@ export default function App() {
             <UndoToast message={toast} onDismiss={() => setToast(null)} />
           </div>
           <WorkspaceDialogs workspace={workspace} />
+          <NinoDock workspace={workspace} />
           <RoomMeasuresHost enxovalId={activeEnxoval?.id} categories={categories} items={items} />
         </div>
       </SubscriptionAccess>

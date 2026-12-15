@@ -1804,12 +1804,13 @@
   background: #33221b80;
 }
 
-/* Barra inferior do celular: quatro destinos de largura igual, ícone sobre rótulo de uma linha e o destino atual
+/* Barra inferior do celular: quatro destinos (cinco com o Nino ligado) de largura igual, ícone sobre rótulo de uma linha e o destino atual
    marcado por uma pílula atrás do ícone (e não por um cartão inteiro), como nos apps de uso diário. */
 @media (max-width: 1023px) {
   .workspace-app .mobile-bottom-nav {
     display: grid;
-    grid-template-columns: repeat(4, minmax(max-content, 1fr));
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(max-content, 1fr);
     gap: 0;
     column-gap: 2px;
     padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
@@ -1836,7 +1837,7 @@
   /* Telas muito estreitas: as colunas podem encolher e o rótulo ganha reticência. */
   @media (max-width: 300px) {
     .workspace-app .mobile-bottom-nav {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-auto-columns: minmax(0, 1fr);
       padding-inline: 4px;
       column-gap: 0;
     }
@@ -1902,6 +1903,15 @@
   .workspace-app .mobile-bottom-nav { padding-inline: 4px; }
   .workspace-app .mobile-bottom-nav button { font-size: 13px; }
   .workspace-app .mobile-bottom-nav button::before { width: 44px; }
+}
+/* Com o Nino são cinco destinos: rótulos menores e pílula mais estreita para nada ser cortado. */
+@media (max-width: 424px) {
+  .workspace-app .mobile-bottom-nav:has(.nino-nav-button) { padding-inline: 4px; column-gap: 4px; }
+  .workspace-app .mobile-bottom-nav:has(.nino-nav-button) button { min-width: 44px; padding-inline: 0; font-size: 12px; }
+  .workspace-app .mobile-bottom-nav:has(.nino-nav-button) button::before { width: 44px; }
+}
+@media (max-width: 359px) {
+  .workspace-app .mobile-bottom-nav:has(.nino-nav-button) button { font-size: 11px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .workspace-app .mobile-bottom-nav button::before { transition: none; }

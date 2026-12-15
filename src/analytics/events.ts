@@ -1,4 +1,5 @@
 import { appRouteTemplate } from '../appRoute';
+import { NINO_MODES, NINO_OPEN_ENTRIES, NINO_SCREENS } from '../../shared/nino.ts';
 
 export type AnalyticsProperties = Record<string, string | number | boolean>;
 
@@ -32,7 +33,7 @@ export const EVENT_PROPERTIES = {
   // Cabe no meu apê: tipo do espaço e do resultado, nunca nomes nem medidas.
   room_space_saved: ['kind', 'action'], room_measures_opened: ['entry'], item_measured: ['source', 'has_place'],
   fit_warning_shown: ['verdict', 'kind'], measure_suggestion: ['source', 'outcome'],
-  nino_opened: ['mode', 'entry'], nino_message: ['mode', 'outcome', 'proposals'], nino_action: ['tool', 'outcome', 'mode'], items_imported: ['count', 'failed', 'stopped', 'catalog_applied'],
+  nino_opened: ['mode', 'entry', 'screen'], nino_message: ['mode', 'outcome', 'proposals'], nino_action: ['tool', 'outcome', 'mode'], items_imported: ['count', 'failed', 'stopped', 'catalog_applied'],
   paste_list_imported: ['count', 'failed', 'rooms', 'new_rooms', 'from_headings', 'from_catalog', 'chosen', 'skipped_lines', 'blocked_by_plan', 'bought', 'locked_lines', 'redirected', 'moved'],
   paste_list_undone: ['count'],
   items_exported: ['format', 'count'], plans_viewed: ['source', 'reason'],
@@ -63,6 +64,11 @@ export function allowedProperties(event: AnalyticsEvent, properties: AnalyticsPr
     const action = ['start_trial', 'open_app', 'login', 'view_pricing', 'view_how_it_works', 'view_nino', 'view_gift_list'].includes(String(properties.action)) ? properties.action : undefined;
     const position = ['header', 'navigation', 'hero', 'pricing', 'footer_cta', 'footer'].includes(String(properties.position)) ? properties.position : undefined;
     return action && position ? { action, position } : {};
+  }
+  if (event === 'nino_opened') {
+    const allowed: Record<string, readonly unknown[]> = { entry: NINO_OPEN_ENTRIES, mode: NINO_MODES, screen: NINO_SCREENS };
+    return Object.fromEntries(Object.entries(allowed).flatMap(([key, values]) =>
+      values.includes(properties[key]) ? [[key, properties[key]]] : []));
   }
   return Object.fromEntries(EVENT_PROPERTIES[event].flatMap(key => {
     const value = properties[key];

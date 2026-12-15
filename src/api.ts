@@ -41,7 +41,7 @@ import {
   type PaidPlanOffer,
 } from "./plans";
 import type { GoogleAuthMode } from "../shared/googleAuth";
-import type { NinoAdminReport, NinoMode, NinoRating, NinoReply, NinoStatus } from "../shared/nino";
+import type { NinoAdminReport, NinoMode, NinoScreen, NinoRating, NinoReply, NinoStatus } from "../shared/nino";
 import type { RoomSlots } from "../shared/lockedRooms";
 import type { HandoverState, HandoverStepRecord } from "../shared/handover";
 
@@ -753,6 +753,10 @@ export const sendNinoMessage = (input: {
   fresh?: boolean;
   /** Versão do aviso de conversas que a pessoa aceitou. Sem ela, o servidor guarda só rótulos. */
   noticeVersion?: string;
+  /** Tela aberta (vocabulário fechado). */
+  screen?: NinoScreen;
+  /** Cômodo aberto. Só o id: o servidor confere no enxoval e procura o nome. */
+  categoryId?: string;
 }) =>
   request<NinoReply>("/api/nino/message", {
     method: "POST",
