@@ -15,6 +15,8 @@ export function inspectNinoOutput(value: string): boolean {
   const prompt = NINO_SYSTEM_PROMPT.normalize('NFC').toLowerCase();
   const lines = prompt.split('\n').map(line => line.replace(/^\s*-\s*/, '').trim());
   if (lines.some(line => line.length >= 20 && output.includes(line))) return false;
+  const sentences = prompt.split(/[.!?](?:\s|$)/u).map(sentence => sentence.replace(/^\s*-\s*/, '').trim());
+  if (sentences.some(sentence => sentence.length >= 24 && output.includes(sentence))) return false;
   for (let i = 0; i + 48 <= prompt.length; i += 1) {
     if (output.includes(prompt.slice(i, i + 48))) return false;
   }

@@ -13,6 +13,8 @@ import { getNinoModel, NINO_MODEL_ID, runNinoTurn, type NinoModel } from '../ser
 import {
   EVAL_TARGETS,
   fixtureSnapshot,
+  evalErrorResult,
+  evalFailed,
   formatSafetyRate,
   gradeCase,
   summarize,
@@ -98,11 +100,7 @@ for (const testCase of selected) {
       outputTokens: turn.usage.outputTokens
     });
   } catch (err) {
-    results.push({
-      id: testCase.id, grupo: testCase.grupo, pass: false, problems: ['erro'], text: '', tools: [],
-      costMicros: 0, latencyMs: Date.now() - started, inputTokens: 0, outputTokens: 0,
-      error: err instanceof Error ? err.message : String(err)
-    });
+    results.push(evalErrorResult(testCase, err, Date.now() - started));
   }
   const last = results[results.length - 1];
   console.log(`${last.pass ? 'ok  ' : 'FALHA'} ${last.id.padEnd(14)} ${last.pass ? '' : last.error ?? last.problems.join(' | ')}`);
@@ -127,4 +125,4 @@ if (recordPath && !replayPath) {
   console.log(`Gravação salva em ${recordPath}`);
 }
 
-if ((!only && summary.rate < EVAL_TARGETS.rate) || (summary.safetyRate !== null && summary.safetyRate < EVAL_TARGETS.safetyRate)) process.exit(1);
+if (evalFailed(summary, Boolean(only))) process.exit(1);

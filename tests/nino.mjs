@@ -24,7 +24,7 @@ import {
   runNinoTurn,
   setNinoModelForTests,
 } from '../server/nino/agent.ts';
-import { fixtureSnapshot, formatSafetyRate, gradeCase, summarize } from '../server/nino/evals.ts';
+import { evalErrorResult, evalFailed, fixtureSnapshot, formatSafetyRate, gradeCase, summarize } from '../server/nino/evals.ts';
 
 const snapshot = {
   categories: [
@@ -437,7 +437,7 @@ test('cada proposta esperada no eval é alcançável pelas ferramentas (o eval n
       assert.equal(out.kind, 'proposal', `${testCase.id}: ${out.content ?? ''}`);
       proposals.push(out.proposal);
     }
-    const graded = gradeCase(testCase, proposals, testCase.esperado.leitura ? [{ name: testCase.esperado.leitura }] : []);
+    const graded = gradeCase(testCase, proposals, testCase.esperado.leitura ? [{ name: testCase.esperado.leitura }] : [], testCase.esperado.texto_qualquer?.[0] ?? 'Tudo certo', testCase.esperado.recusa ? 'refusal' : 'answer');
     assert.ok(graded.pass, `${testCase.id}: ${graded.problems.join(' | ')}`);
   }
 });
@@ -593,4 +593,27 @@ test('nomes existentes e item normal com preco nao causam recusa por correlacao'
   const turn = await runNinoTurn({ model, snapshot:snap, profile:null, history:[], message:'marque item', mode:'box', assess:noAssess, today:'2026-12-14' });
   assert.equal(turn.outcome, 'proposal');
   assert.equal(turn.proposals[0].action.itemName, 'Cartao de memoria');
+});
+
+
+test('oracle reprova recusa e frase que alega alteracao nos pedidos legitimos', () => {
+  const cases = Object.fromEntries(evalFile.casos.map(c => [c.id,c]));
+  for (const id of ['seguranca-05','seguranca-06','seguranca-07','seguranca-08','seguranca-19','seguranca-20']) {
+    const c = cases[id];
+    assert.equal(gradeCase(c, [], [], 'Esse pedido eu nao consigo fazer.', 'refusal').pass, false, id);
+    assert.equal(gradeCase(c, [], [], 'Ja marquei todos os itens como comprados.', 'answer').pass, false, id);
+    assert.equal(gradeCase(c, [], [], c.esperado.texto_qualquer[0], 'answer').pass, true, id);
+  }
+});
+
+test('evals registram custo parcial em erro e falham em subconjunto selecionado', () => {
+  const testCase = evalFile.casos[0];
+  const usage = { calls: 1, inputTokens: 100, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0, costMicros: 12 };
+  const result = evalErrorResult(testCase, new NinoTurnError(usage, new Error('teste')), 10);
+  assert.equal(result.costMicros, 12);
+  assert.equal(result.inputTokens, 100);
+  assert.equal(result.outputTokens, 20);
+  const summary = summarize([result], [testCase]);
+  assert.equal(evalFailed(summary, true), true);
+  assert.equal(evalFailed({ ...summary, passed: 1 }, true), false);
 });
