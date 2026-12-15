@@ -299,3 +299,37 @@ test('sendMail simulado não deixa endereço, assunto, link com token nem cabeç
     if (previousKey !== undefined) process.env.RESEND_API_KEY = previousKey;
   }
 });
+
+test('avaliação do Nino: sem quem avaliou, sem corpo, sem tamanho e calada no sucesso', async () => {
+  const logs = [];
+  const logger = createLogger({ write: line => logs.push(line) });
+  const app = express();
+  app.use(createHttpLogging(logger));
+  app.use(express.json());
+  app.post('/api/nino/rating', (req, res) => {
+    setLogUser('user-avaliador');
+    res.status(req.body.id === 'falha' ? 400 : 204).end();
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const rate = id => fetch(`http://127.0.0.1:${server.address().port}/api/nino/rating`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, rating: 'down' }),
+  });
+  try {
+    assert.equal((await rate('id-secreto')).status, 204);
+    await delay(20);
+    assert.deepEqual(logs, []);
+    assert.equal((await rate('falha')).status, 400);
+    await delay(20);
+    const entries = logs.map(line => JSON.parse(line));
+    assert.ok(entries.length > 0);
+    for (const entry of entries) {
+      assert.equal(entry.userId, undefined);
+      assert.deepEqual(entry.req.body, { redacted: 'nino' });
+      assert.equal(entry.req.headers['content-length'], undefined);
+    }
+    assert.doesNotMatch(logs.join(''), /user-avaliador|falha"|byteLength/);
+  } finally {
+    server.close();
+  }
+});
