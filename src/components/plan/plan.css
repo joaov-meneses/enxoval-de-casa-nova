@@ -136,6 +136,19 @@
   flex-direction: column;
   align-items: stretch;
 }
+/* No celular, as ações do cartão empilham em largura total para manter a hierarquia sem quebras tortas. */
+@media (max-width: 639px) {
+  .plan-card .plan-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .plan-card .plan-actions > .button,
+  .plan-card .plan-actions > .plan-text-button {
+    width: 100%;
+  }
+}
 .plan-screen .button,
 .plan-sheet .button {
   min-height: 48px;

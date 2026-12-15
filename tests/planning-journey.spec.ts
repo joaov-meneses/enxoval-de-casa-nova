@@ -258,6 +258,13 @@ for (const width of [320, 375, 425]) {
       await next.getByRole("button", { name: "Marcar como feita" }).click();
       await expect(next.locator(".plan-step-title")).not.toHaveText(first);
       await expect(page.getByRole("heading", { name: "Seu próximo passo" })).toBeFocused();
+      const stacked = await next.locator(".plan-actions button").evaluateAll((buttons) => {
+        const boxes = buttons.map((button) => button.getBoundingClientRect());
+        const sameSpan = boxes.every((box) => Math.abs(box.left - boxes[0].left) <= 1 && Math.abs(box.width - boxes[0].width) <= 1);
+        const verticalOrder = boxes.every((box, index) => index === 0 || box.top >= boxes[index - 1].bottom - 0.5);
+        return { count: boxes.length, sameSpan, verticalOrder };
+      });
+      expect(stacked).toEqual({ count: 3, sameSpan: true, verticalOrder: true });
       await page.getByRole("button", { name: "Desfazer" }).click();
       await expect(next.locator(".plan-step-title")).toHaveText(first);
       expect(writes.slice(-2).map((write) => write[2])).toEqual([{ done: true }, { done: false }]);
