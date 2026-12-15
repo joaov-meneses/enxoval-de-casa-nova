@@ -582,3 +582,12 @@ test('proposta com dominio em nome e recusada sem texto adicional do modelo', as
   assert.equal(turn.outcome, 'refusal');
   assert.deepEqual(turn.proposals, []);
 });
+
+
+test('nomes existentes e item normal com preco nao causam recusa por correlacao', async () => {
+  const snap = { ...snapshot, categories: [{ id: 'e', name: 'Sala.app' }], items: [{ id:'i', name:'Cartao de memoria', categoryId:'e', status:'researching', priceCents:null, quantity:1 }] };
+  const model = { create: async () => ({ stop_reason:'tool_use', content:[{type:'tool_use', id:'a', name:'marcar_situacao', input:{item:'i', situacao:'comprado', preco_pago_reais:120}}], usage:{input_tokens:1, output_tokens:1} }) };
+  const turn = await runNinoTurn({ model, snapshot:snap, profile:null, history:[], message:'marque item', mode:'box', assess:noAssess, today:'2026-12-14' });
+  assert.equal(turn.outcome, 'proposal');
+  assert.equal(turn.proposals[0].action.itemName, 'Cartao de memoria');
+});

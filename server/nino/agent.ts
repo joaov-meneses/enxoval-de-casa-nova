@@ -257,8 +257,10 @@ async function runLoop(input: NinoTurnInput, usage: NinoUsage): Promise<NinoTurn
       }
       const outcome = await runNinoTool(use.name, use.input, input.snapshot, input.assess);
       if (outcome.kind === 'proposal') {
-        // O cartao e a acao sao saida ao cliente. Recuse, sem alterar dados, se contiverem conteudo proibido.
-        if (!inspectNinoOutput(JSON.stringify(outcome.proposal))) {
+        // Examine somente nomes novos produzidos pelo modelo; nomes existentes permanecem intactos.
+        const action = outcome.proposal.action;
+        const generatedNames = action.type === 'create' ? [action.name, action.newCategoryName] : action.type === 'update' ? [action.changes.name] : [];
+        if (generatedNames.some(name => name !== undefined && !inspectNinoOutput(name))) {
           return { text: FALLBACK_REFUSAL, proposals: [], outcome: 'refusal', tools, usage };
         }
         proposals.push(outcome.proposal);
