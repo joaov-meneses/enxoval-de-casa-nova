@@ -57,9 +57,9 @@ type DialogWorkspace = Pick<
   | "openLeaveEnxoval"
   | "handleLogout"
   | "isAddChoiceOpen"
-  | "setIsAddChoiceOpen"
-  | "ninoStatus"
-  | "openNino"
+  | "setIsAddChoiceOpen"
+  | "ninoStatus"
+  | "openNino"
   | "setIsAddModalOpen"
   | "openCreateCategory"
   | "categoryToRename"
@@ -205,9 +205,9 @@ export function WorkspaceDialogs({
     openLeaveEnxoval,
     handleLogout,
     isAddChoiceOpen,
-    setIsAddChoiceOpen,
-    ninoStatus,
-    openNino,
+    setIsAddChoiceOpen,
+    ninoStatus,
+    openNino,
     setIsAddModalOpen,
     openCreateCategory,
     categoryToRename,
