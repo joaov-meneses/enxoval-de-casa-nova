@@ -12,7 +12,7 @@ async function assertFits(page, label) {
   const report = await page.evaluate(() => {
     const width = innerWidth;
     const outside = [];
-    for (const element of document.querySelectorAll('[role=dialog] button, [role=dialog] textarea, [role=dialog] .nino-card')) {
+    for (const element of document.querySelectorAll('[role=dialog] button, [role=dialog] textarea, [role=dialog] .nino-card, [role=dialog] .nino-context')) {
       const box = element.getBoundingClientRect();
       if (box.width === 0 || box.height === 0) continue;
       if (box.left < -1 || box.right > width + 1) outside.push(`${element.tagName}.${element.className} ${Math.round(box.left)}..${Math.round(box.right)}`);
@@ -78,6 +78,7 @@ try {
 
     const dialog = page.getByRole('dialog', { name: 'Pedir ao Nino' });
     await dialog.waitFor();
+    assert.equal(await page.locator('[role=dialog]').count(), 1, 'uma janela só');
     await assertFits(page, `${width}px vazio`);
     const notice = dialog.getByRole('note', { name: 'Aviso sobre as conversas' });
     await expect(notice).toBeVisible();
