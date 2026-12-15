@@ -264,7 +264,9 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
           Junto do pedido, enviamos também à Anthropic qual tela do app está aberta
           (por exemplo, Planejamento) e, se houver, o nome do ambiente aberto nela,
           para o Nino entender pedidos como "o que falta aqui". Esses dados não vão
-          à TypeSafe e não são guardados com a conversa.
+          à TypeSafe, e a tela e o ambiente não são guardados à parte com a conversa. A
+          resposta do Nino, porém, pode citar o nome do ambiente, e então ele fica no
+          texto guardado.
         </p>
         <p>
           As falas recentes da conversa com o Nino ficam no nosso servidor por até
