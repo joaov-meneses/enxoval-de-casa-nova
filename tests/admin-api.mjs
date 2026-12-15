@@ -652,6 +652,63 @@ try {
     "PASS: regeneração invalida senha anterior, expiração, desativação e reativação sem perda de dados.",
   );
 
+  // Painel do Nino: só admin, só agregados e conversas sem identificação.
+  for (const who of [outsider, customer]) {
+    const refused = await who.call("/admin/nino");
+    assert.equal(refused.status, 401);
+    assert.equal(refused.data.conversations, undefined);
+    assert.equal(refused.data.daily, undefined);
+  }
+  {
+    const today = "(now() AT TIME ZONE 'America/Sao_Paulo')::date";
+    const people = (await getPool().query("SELECT id FROM users ORDER BY created_at LIMIT 2")).rows;
+    assert.equal(people.length, 2);
+    for (const [index, person] of people.entries()) {
+      await getPool().query(`INSERT INTO nino_usage_daily (user_id, day, requests, cost_micros) VALUES ($1, ${today}, $2, 1000)`, [person.id, index + 1]);
+    }
+    for (const [latency, result, reason] of [[1000, "resposta", null], [3000, "recusa", "apagar_itens"], [2000, "erro", null]]) {
+      await getPool().query(
+        `INSERT INTO nino_turn_metrics (id, day, mode, result, block_reason, latency_ms, prompt_version) VALUES ($1, ${today}, 'box', $2, $3, $4, 'v')`,
+        [randomUUID(), result, reason, latency]);
+    }
+    const talk = (age, topic, text, rating) => getPool().query(
+      `INSERT INTO nino_conversations (id, day, mode, result, topic, request_kind, prompt_version, notice_version, message_masked, reply_masked, rating)
+       VALUES ($1, ${today} - $2::int, 'box', 'resposta', $3, 'adicionar', 'v', 'n', $4, $4, $5)`,
+      [randomUUID(), age, topic, text, rating]);
+    for (let index = 0; index < 26; index += 1) await talk(0, "cozinha", `panela ${index}`, index === 0 ? 1 : null);
+    await talk(1, "quarto", "cama", -1);
+    await talk(0, "sala", null, null);
+    await talk(30, "banheiro", "vencida", 1);
+
+    const report = await admin.call("/admin/nino");
+    assert.equal(report.status, 200, JSON.stringify(report.data));
+    const { totals, daily, topics, conversations, conversationsTotal, blockReasons, results, actionOutcomes } = report.data;
+    assert.deepEqual(totals, { requests: 3, people: 2, costUsd: 0.002, p95Ms: 2900, failures: 1, ratedUp: 1, ratedDown: 1 });
+    assert.equal(daily[0].people, 2);
+    assert.equal(daily[0].fewPeople, true);
+    assert.equal(daily[0].failures, 1);
+    assert.equal(daily[0].results.recusa, 1);
+    assert.deepEqual(topics, [{ key: "cozinha", count: 26 }, { key: "quarto", count: 1 }, { key: "sala", count: 1 }]);
+    assert.deepEqual(blockReasons, [{ key: "apagar_itens", count: 1 }]);
+    assert.equal(results.length, 3);
+    assert.equal(actionOutcomes, null);
+    assert.equal(conversationsTotal, 27, "sem filtro, só linhas com texto");
+    assert.equal(conversations.length, 25);
+    assert.equal((await admin.call("/admin/nino?offset=25")).data.conversations.length, 2);
+    assert.equal((await admin.call("/admin/nino?topic=quarto")).data.conversations.length, 1);
+    assert.equal((await admin.call("/admin/nino?topic=sala")).data.conversations[0].message, null);
+    assert.equal((await admin.call("/admin/nino?rating=up")).data.conversations[0].rating, "up");
+    assert.equal((await admin.call("/admin/nino?rating=none")).data.conversationsTotal, 26);
+    assert.equal((await admin.call("/admin/nino?days=7")).data.days, 7);
+    for (const bad of ["days=0", "days=31", "topic=nada", "rating=x", "offset=-1", "topic=sala&topic=quarto"]) {
+      assert.equal((await admin.call(`/admin/nino?${bad}`)).status, 400, bad);
+    }
+    const json = JSON.stringify(report.data);
+    assert.doesNotMatch(json, /"(user_id|userId|enxovalId|enxoval_id)"|vencida/);
+    for (const person of people) assert.ok(!json.includes(person.id));
+  }
+  console.log("PASS: painel do Nino exige admin, agrega sem identificar e filtra.");
+
   process.env.ADMIN_PASSWORD = randomBytes(24).toString("base64url");
   assert.equal((await admin.call("/admin/session")).status, 401);
   assert.equal(
