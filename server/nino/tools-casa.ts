@@ -178,6 +178,9 @@ export async function runMissing(snapshot: NinoSnapshot, input: Record<string, u
   return resultLines(lines);
 }
 
+/** Abaixo disto, a faixa de referência seria a de um ou dois produtos, e pode vir de preços pagos por outras pessoas. */
+const BAND_MIN_ITEMS = 3;
+
 function budgetLines(planning: NinoPlanning, plan: PurchasePlan) {
   const lines = [`Teto mensal: ${planning.monthlyBudgetCents ? formatCents(planning.monthlyBudgetCents) : 'não informado'}.`];
   if (!planning.monthlyBudgetCents) return lines;
@@ -200,10 +203,10 @@ export async function runBudget(snapshot: NinoSnapshot, input: Record<string, un
     `Já comprado: ${formatCents(spent)}.`,
     `Previsto para o que falta: ${formatCents(planned)} em ${open.length} itens pendentes (${unpriced} sem preço).`
   ];
-  // Só a soma da casa: a faixa de um cômodo com um item só seria a faixa daquele item.
+  // Só a soma da casa e com itens suficientes: a faixa de poucos itens seria a faixa daqueles itens.
   if (!room) {
     const { minCents, maxCents } = plan.totals.band;
-    lines.push(`Faixa de referência da casa no perfil ${SPENDING_TIER_INFO[planning.spendingTier].label}: de ${formatCents(minCents)} a ${formatCents(maxCents)}.`);
+    if (open.length >= BAND_MIN_ITEMS) lines.push(`Faixa de referência da casa no perfil ${SPENDING_TIER_INFO[planning.spendingTier].label}: de ${formatCents(minCents)} a ${formatCents(maxCents)}.`);
     lines.push(...budgetLines(planning, plan));
   } else {
     lines.push(`Teto mensal da casa: ${planning.monthlyBudgetCents ? formatCents(planning.monthlyBudgetCents) : 'não informado'}.`);
@@ -221,7 +224,8 @@ export async function runPurchasePlan(snapshot: NinoSnapshot, input: Record<stri
   if (!wanted) {
     const lines = plan.periods.filter(summary => summary.entries.length > 0).map(summary =>
       `- ${summary.period.label}: ${summary.pendingCount} pendentes${summary.overdueCount ? ` (${summary.overdueCount} atrasados)` : ''}, `
-      + `previsto ${formatCents(summary.plannedCents)}, faixa de ${formatCents(summary.band.minCents)} a ${formatCents(summary.band.maxCents)}, `
+      + `previsto ${formatCents(summary.plannedCents)}, `
+      + `${summary.pendingCount >= BAND_MIN_ITEMS ? `faixa de ${formatCents(summary.band.minCents)} a ${formatCents(summary.band.maxCents)}, ` : ''}`
       + `${VERDICT_LABEL[summary.verdict]}.`);
     return resultLines([...dateNote, ...(lines.length ? lines : ['Ainda não há itens para planejar.'])]);
   }

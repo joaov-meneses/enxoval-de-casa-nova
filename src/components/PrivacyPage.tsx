@@ -264,7 +264,7 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
           Quando você pergunta sobre a casa, o orçamento, o plano de compras ou as
           medidas, o Nino consulta esses dados no nosso servidor e envia à Anthropic
           só o necessário para responder: a data da mudança, o teto mensal de gasto,
-          os totais e as faixas de referência por período, as semanas sugeridas de
+          os meses em que o previsto passa do teto e quanto passa, os totais e as faixas de referência por período, as semanas sugeridas de
           compra, as medidas anotadas dos ambientes e dos itens, com os nomes dos
           espaços, e se você é dono do enxoval ou participa dele. Não enviamos a
           cidade, parcelas, meio de pagamento, loja, links, quem deu presentes,

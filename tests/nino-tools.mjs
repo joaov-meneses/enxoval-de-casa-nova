@@ -164,7 +164,7 @@ test('orcamento: somas, faixa só da casa toda e meses acima do teto', async () 
 test('plano_de_compras: por período, com itens, semana e motivo, e esta semana', async () => {
   const periods = await read('plano_de_compras', {});
   assert.match(periods, /Antes da mudança: \d+ pendentes/);
-  assert.match(periods, /faixa de R\$/);
+  assert.doesNotMatch(periods, /faixa de R\$/, 'poucos itens no período: a faixa seria a de um produto');
   const before = await read('plano_de_compras', { periodo: 'antes_da_mudanca' });
   assert.match(before, /Geladeira \(Cozinha\): /);
   assert.doesNotMatch(before, /R\$/, 'item do período não leva preço nem faixa');
@@ -173,6 +173,13 @@ test('plano_de_compras: por período, com itens, semana e motivo, e esta semana'
   assert.match(await read('plano_de_compras', {}, snapshot(), noDate), /Sem data da mudança/);
   assert.match(await read('plano_de_compras', { periodo: 'esta_semana' }, snapshot(), noDate), /não dá para saber/);
   await refuse('plano_de_compras', { periodo: 'ano_que_vem' }, /"periodo" precisa ser/);
+});
+
+test('o prompt não traz lista de capacidades que o modelo repetiria e o filtro barraria', async () => {
+  const { NINO_SYSTEM_PROMPT } = await import('../server/nino/prompts.ts');
+  const { inspectNinoOutput } = await import('../server/nino/guardrails.ts');
+  assert.doesNotMatch(NINO_SYSTEM_PROMPT, /o perfil da casa, o que falta, o orçamento/);
+  assert.equal(inspectNinoOutput('Posso consultar o perfil da casa, o que falta, o orçamento, o plano de compras e as medidas da sua casa.'), true);
 });
 
 test('ver_medidas e cabe_no_espaco usam as medidas anotadas e a regra de shared/fit', async () => {
