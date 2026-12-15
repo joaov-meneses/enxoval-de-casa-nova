@@ -3,6 +3,7 @@ import { startErrorTracking, captureServerError, stopErrorTracking } from './err
 import { logger, isProduction, stopPosthogLogs } from './logger.ts';
 import { startTrialNotifications } from './workers/trialNotifications.ts';
 import { startUserIpRetention } from './workers/userIpRetention.ts';
+import { startNinoConversationRetention } from './workers/ninoConversationRetention.ts';
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -59,6 +60,7 @@ registerApiRoutes(app);
 startTrialNotifications();
 startLifecycleWorker();
 startUserIpRetention();
+startNinoConversationRetention();
 startFiscalInvoiceWorker();
 startWarrantyReminders();
 startJobWatchdog();

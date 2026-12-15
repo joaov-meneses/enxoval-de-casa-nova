@@ -12,10 +12,21 @@ const rawUrl = (req: Request) => req.originalUrl || req.url;
 const pathname = (req: Request) => redactUrl(rawUrl(req));
 const barePath = (req: Request) => rawUrl(req).split('?')[0];
 const isDocumentRequest = (req: Request) => DOCUMENT_ROUTE.test(barePath(req));
+// Nino: o tamanho em bytes do pedido e da resposta permitiria ligar a linha do log (com a conta) ao texto guardado sem
+// identificação. Na avaliação, o tamanho ainda entregaria a nota, e o log não diz quem avaliou.
+const NINO_TEXT_ROUTE = /^\/api\/nino\/(?:message|rating)\/?$/i;
+const UNLINKED_ROUTE = /^\/api\/nino\/rating\/?$/i;
+const isNinoTextRequest = (req: Request) => NINO_TEXT_ROUTE.test(barePath(req));
+const isUnlinkedRequest = (req: Request) => UNLINKED_ROUTE.test(barePath(req));
+const redactedBody = (req: Request) => isDocumentRequest(req) ? { redacted: 'document' } : isNinoTextRequest(req) ? { redacted: 'nino' } : undefined;
+const userOf = (req: Request) => isUnlinkedRequest(req) ? undefined : getLogUserId();
 // Documentos também escondem cabeçalhos de download.
 const documentHeaders = (headers: Record<string, unknown>) => Object.fromEntries(Object.entries(redactHeaders(headers)).map(([key, value]) =>
   [key, ['location', 'content-disposition'].includes(key.toLowerCase()) ? '[redigido]' : value]));
-const logHeaders = (req: Request, headers: Record<string, unknown>) => isDocumentRequest(req) ? documentHeaders(headers) : redactHeaders(headers);
+const withoutSize = (headers: Record<string, unknown>) => Object.fromEntries(Object.entries(redactHeaders(headers))
+  .filter(([key]) => !['content-length', 'etag'].includes(key.toLowerCase())));
+const logHeaders = (req: Request, headers: Record<string, unknown>) =>
+  isDocumentRequest(req) ? documentHeaders(headers) : isNinoTextRequest(req) ? withoutSize(headers) : redactHeaders(headers);
 const route = (req: Request) => req.route?.path ? `${req.baseUrl}${req.route.path}` : undefined;
 // Asset/module loads (including Animate UI), telemetry and keepalives are routine noise.
 // Decide the level again at completion so failures, slow requests and aborts stay visible.
@@ -44,7 +55,7 @@ export function createHttpLogging(baseLogger: Logger = logger): RequestHandler {
       req: (req: Request) => ({
         id: req.id, method: req.method, url: pathname(req), path: req.path,
         params: redactDeep(req.res?.locals.logParams ?? req.params), query: redactQuery(req.query),
-        body: isDocumentRequest(req) ? { redacted: 'document' } : describeBody(req.body, Number(req.headers['content-length']) || undefined),
+        body: redactedBody(req) ?? describeBody(req.body, Number(req.headers['content-length']) || undefined),
         // Sem IP nem user-agent: o IP segue valendo para limitar tentativas, só não vai para o log.
         headers: logHeaders(req, req.headers),
       }),
@@ -52,6 +63,7 @@ export function createHttpLogging(baseLogger: Logger = logger): RequestHandler {
       err: serializeError,
     },
     customLogLevel: (req, res, err) => {
+      if (isUnlinkedRequest(req) && res.statusCode < 300 && !err && !res.err) return 'silent';
       if (res.statusCode >= 500) return 'error';
       if (res.statusCode >= 400 || (res.destroyed && !res.writableFinished) || (Date.now() - res[startTime]) >= slowMs) return 'warn';
       if (err || res.err) return 'error';
@@ -61,8 +73,8 @@ export function createHttpLogging(baseLogger: Logger = logger): RequestHandler {
     customReceivedObject: req => ({ event: 'http.request.started', req }),
     customSuccessMessage: (req, res) => `${!res.writableFinished ? 'Requisição interrompida pelo cliente' : res.statusCode >= 400 ? 'Requisição recusada' : 'Requisição concluída'}: ${req.method} ${pathname(req)} → ${res.statusCode}`,
     customErrorMessage: (req, res) => `Falha na requisição: ${req.method} ${pathname(req)} → ${res.statusCode}`,
-    customSuccessObject: (req, res, value) => ({ ...value, req, event: !res.writableFinished ? 'http.request.aborted' : 'http.request.completed', route: route(req), userId: getLogUserId(), slow: value.responseTime >= slowMs }),
-    customErrorObject: (req, _res, _err, value) => ({ ...value, req, event: 'http.request.failed', route: route(req), userId: getLogUserId(), slow: value.responseTime >= slowMs }),
+    customSuccessObject: (req, res, value) => ({ ...value, req, event: !res.writableFinished ? 'http.request.aborted' : 'http.request.completed', route: route(req), userId: userOf(req), slow: value.responseTime >= slowMs }),
+    customErrorObject: (req, _res, _err, value) => ({ ...value, req, event: 'http.request.failed', route: route(req), userId: userOf(req), slow: value.responseTime >= slowMs }),
   });
   return (req, res, next) => {
     // Observe sends without reading/consuming the request stream or altering the response.
@@ -72,7 +84,7 @@ export function createHttpLogging(baseLogger: Logger = logger): RequestHandler {
       if (/^\/api(?:\/|$)/.test(req.originalUrl || req.url)) {
         // Da resposta só o tipo e o tamanho em bytes, sem ler o conteúdo.
         const byteLength = typeof body === 'string' ? Buffer.byteLength(body) : Buffer.isBuffer(body) ? body.length : body === undefined || body === null ? 0 : undefined;
-        res.locals.logBody = isDocumentRequest(req) ? { redacted: 'document' } : { type: Buffer.isBuffer(body) ? 'buffer' : typeof body, ...(byteLength === undefined ? {} : { byteLength }) };
+        res.locals.logBody = redactedBody(req) ?? { type: Buffer.isBuffer(body) ? 'buffer' : typeof body, ...(byteLength === undefined ? {} : { byteLength }) };
       }
       return send.call(this, body);
     };

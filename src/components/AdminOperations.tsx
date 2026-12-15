@@ -32,6 +32,7 @@ const JOB_LABEL: Record<string, string> = {
   fiscal_invoices: "Notas fiscais",
   warranty_reminders: "Garantias e limpeza de arquivos",
   user_ip_retention: "Retenção de IPs",
+  nino_conversation_retention: "Expurgo das conversas do Nino",
 };
 
 const MODE_LABEL = { off: "desligados", simulate: "em simulação (nada é enviado)", send: "ligados" } as const;
