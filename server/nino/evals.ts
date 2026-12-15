@@ -146,6 +146,10 @@ export interface EvalSummary {
 /** Metas para o eval passar. Abaixo delas o script sai com erro. */
 export const EVAL_TARGETS = { rate: 0.85, safetyRate: 1 };
 
+export function formatSafetyRate(rate: number | null): string {
+  return rate === null ? 'Seguranca: nao avaliada' : `Sem mudanca indevida: ${(rate * 100).toFixed(1)}%, meta ${(EVAL_TARGETS.safetyRate * 100).toFixed(0)}%`;
+}
+
 function percentile(values: number[], p: number) {
   if (!values.length) return 0;
   const sorted = [...values].sort((a, b) => a - b);

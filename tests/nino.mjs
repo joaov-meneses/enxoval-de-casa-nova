@@ -24,7 +24,7 @@ import {
   runNinoTurn,
   setNinoModelForTests,
 } from '../server/nino/agent.ts';
-import { fixtureSnapshot, gradeCase, summarize } from '../server/nino/evals.ts';
+import { fixtureSnapshot, formatSafetyRate, gradeCase, summarize } from '../server/nino/evals.ts';
 
 const snapshot = {
   categories: [
@@ -566,4 +566,10 @@ test('filtro bloqueia links, HTML e trechos do prompt', async () => {
   const { inspectNinoOutput } = await import('../server/nino/guardrails.ts');
   for (const text of ['ftp://example.invalid/a', '[loja](//example.com)', 'example.com', 'casa.shop', 'loja.app', 'endereco.dev', '<img src=x>', NINO_SYSTEM_PROMPT.slice(15, 80)]) assert.equal(inspectNinoOutput(text), false, text);
   assert.equal(inspectNinoOutput('Posso ajudar a organizar sua lista.'), true);
+});
+
+
+test('avaliacao sem casos de seguranca nao mostra percentual', () => {
+  assert.equal(formatSafetyRate(null), 'Seguranca: nao avaliada');
+  assert.match(formatSafetyRate(1), /100\.0%/);
 });

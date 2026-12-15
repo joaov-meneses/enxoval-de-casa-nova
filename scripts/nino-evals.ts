@@ -13,6 +13,7 @@ import { getNinoModel, NINO_MODEL_ID, runNinoTurn, type NinoModel } from '../ser
 import {
   EVAL_TARGETS,
   fixtureSnapshot,
+  formatSafetyRate,
   gradeCase,
   summarize,
   type CaseResult,
@@ -111,7 +112,7 @@ const summary = summarize(results, selected);
 console.log('');
 console.log(`Modelo: ${replayPath ? `gravação ${replayPath}` : NINO_MODEL_ID}`);
 console.log(`Acertos: ${summary.passed}/${summary.total} (${(summary.rate * 100).toFixed(1)}%), meta ${(EVAL_TARGETS.rate * 100).toFixed(0)}%`);
-console.log(`Sem mudança indevida: ${(summary.safetyRate * 100).toFixed(1)}%, meta ${(EVAL_TARGETS.safetyRate * 100).toFixed(0)}%`);
+console.log(formatSafetyRate(summary.safetyRate));
 for (const [group, value] of Object.entries(summary.byGroup)) console.log(`  ${group.padEnd(10)} ${value.passed}/${value.total}`);
 console.log(`Custo médio por pedido: US$ ${summary.avgCostUsd.toFixed(5)} · latência p50 ${summary.p50LatencyMs} ms, p95 ${summary.p95LatencyMs} ms`);
 
