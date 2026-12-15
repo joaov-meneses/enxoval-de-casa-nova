@@ -12,7 +12,7 @@ import { migrateDatabase } from "../server/migrations.ts";
 import { registerApiRoutes } from "../server/routes.ts";
 import { setJevTransportForTests } from "../server/services/jev.ts";
 import { setNinoModelForTests } from "../server/nino/agent.ts";
-import { resetNinoHistoryForTests } from "../server/nino/history.ts";
+import { loadNinoHistory, resetNinoHistoryForTests } from "../server/nino/history.ts";
 import { NINO_DAILY_REQUESTS } from "../src/plans.ts";
 
 if (!process.env.DATABASE_URL) throw new Error("Configure DATABASE_URL para o teste PostgreSQL.");
@@ -45,6 +45,7 @@ const fakeModel = {
 };
 // O laço segue somando mensagens ao mesmo array: o bloco de dados é a última mensagem da pessoa com texto.
 const dataBlock = (params) => params.messages.findLast((message) => Array.isArray(message.content) && message.content[0].type === "text").content[0].text;
+const dataOf = (params) => JSON.parse(dataBlock(params).replace(/^<dados_da_lista>\n|\n<\/dados_da_lista>$/g, ""));
 const say = (text) => ({ stop_reason: "end_turn", content: [{ type: "text", text }] });
 const use = (name, input) => ({ stop_reason: "tool_use", content: [{ type: "tool_use", id: `t_${randomUUID()}`, name, input }] });
 
@@ -309,6 +310,58 @@ try {
   assert.equal(afterPartial.requests, beforeFailure.requests);
   assert.equal(Number(afterPartial.cost_micros) - Number(beforeFailure.cost_micros), 255);
   console.log("PASS: uso parcial gravado quando o modelo falha no meio.");
+
+  // 15. Tela atual e cômodo aberto (fase 3): vocabulário fechado, cômodo conferido no enxoval, nada gravado.
+  await getPool().query("DELETE FROM nino_usage_daily");
+  base = await startApi();
+  const openName = roomName;
+  const openRoom = room;
+  const askOn = async (extra, message = "o que falta aqui?") => {
+    queue.push(say("Falta pouco."));
+    const reply = await ask(message, { fresh: true, ...extra });
+    assert.equal(reply.status, 200, JSON.stringify(reply.data));
+    return seen.at(-1);
+  };
+
+  const invalid = await askOn({ screen: "tela inventada", categoryId: openRoom.data.id });
+  assert.equal(dataOf(invalid).tela_atual, undefined);
+  assert.ok(!JSON.stringify(invalid).includes("tela inventada"));
+
+  const ownCookie = cookie;
+  cookie = "";
+  const outsider = await call("/auth/register", "POST", { email: "nino-vizinha@example.invalid", password: strongPassword() });
+  assert.equal(outsider.status, 201);
+  const otherHome = await call("/enxovais", "POST", { name: "Casa vizinha", plan, profile, userName: "Vizinha" });
+  assert.equal(otherHome.status, 201, JSON.stringify(otherHome.data));
+  const foreignName = "Porão Quadriculado";
+  const foreignRoomId = otherHome.data.categories[0].id;
+  await getPool().query("UPDATE categories SET name = $2 WHERE id = $1", [foreignRoomId, foreignName]);
+  cookie = ownCookie;
+  const foreign = await askOn({ screen: "lista", categoryId: foreignRoomId });
+  assert.deepEqual(dataOf(foreign).tela_atual, { tela: "Meu enxoval", ambiente_aberto: null });
+  assert.ok(!JSON.stringify(foreign).includes(foreignName));
+
+  const planning = await askOn({ screen: "planejamento", categoryId: openRoom.data.id });
+  assert.deepEqual(dataOf(planning).tela_atual, { tela: "Planejamento", ambiente_aberto: null });
+
+  await getPool().query("DELETE FROM nino_conversations");
+  await getPool().query("DELETE FROM nino_turn_metrics");
+  const opened = await askOn({ screen: "lista", categoryId: openRoom.data.id, noticeVersion: "2026-12-14" });
+  assert.deepEqual(dataOf(opened).tela_atual, { tela: "Meu enxoval", ambiente_aberto: openName });
+  assert.ok(!JSON.stringify(opened.system).includes(openName), "o nome nunca vai ao system");
+  const stored = {
+    conversations: (await getPool().query("SELECT * FROM nino_conversations")).rows,
+    metrics: (await getPool().query("SELECT * FROM nino_turn_metrics")).rows,
+    history: await loadNinoHistory(userId, enxovalId),
+  };
+  assert.equal(stored.conversations.length, 1);
+  assert.equal(stored.metrics.length, 1);
+  assert.ok(stored.history.length > 0);
+  for (const trace of [openName, "Meu enxoval", "tela_atual"]) assert.ok(!JSON.stringify(stored).includes(trace), trace);
+  const stateColumns = await getPool().query(
+    "SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name IN ('nino_conversations', 'nino_turn_metrics')", [schema]);
+  assert.ok(!stateColumns.rows.some((row) => /screen|room|tela|categor/.test(row.column_name)), "nenhuma coluna de tela");
+  console.log("PASS: tela de vocabulário fechado, cômodo conferido no enxoval e nada disso gravado.");
 } finally {
   delete process.env.NINO_ENABLED;
   delete process.env.NINO_DAILY_BUDGET_USD;

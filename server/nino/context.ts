@@ -1,6 +1,7 @@
 // Dados da pessoa que vão ao modelo. Nomes de itens e ambientes (que, num enxoval compartilhado, outra pessoa pode ter
 // escrito) e o perfil da casa nunca entram no `system`: vão num bloco delimitado da mensagem `user`, como dado.
 import { ITEM_STATUS_META } from '../../src/itemStatus.ts';
+import { NINO_SCREEN_LABELS, type NinoScreen } from '../../shared/nino.ts';
 import type { JevProfile } from '../services/jev.ts';
 import { formatCents, isLocked, itemsInCategory, type NinoSnapshot } from './tools.ts';
 
@@ -31,10 +32,23 @@ function profileData(profile: JevProfile | null) {
   };
 }
 
+/** Tela aberta no app e, se houver, o cômodo aberto nela (id já conferido contra o enxoval). */
+export interface NinoScreenContext {
+  id: NinoScreen;
+  roomId: string | null;
+}
+
 /** O bloco `<dados_da_lista>` da mensagem da pessoa. Recebe a lista já limpa por `sanitizeSnapshot`. */
-export function buildNinoContext(snapshot: NinoSnapshot, profile: JevProfile | null) {
+export function buildNinoContext(snapshot: NinoSnapshot, profile: JevProfile | null, screen?: NinoScreenContext | null) {
   const nameOf = (id: string) => snapshot.categories.find(category => category.id === id)?.name ?? 'sem ambiente';
   const data = {
+    // O nome do cômodo vem do banco, pelo id, e fica aqui dentro: nunca no `system`.
+    ...(screen ? {
+      tela_atual: {
+        tela: NINO_SCREEN_LABELS[screen.id],
+        ambiente_aberto: snapshot.categories.find(category => category.id === screen.roomId)?.name ?? null
+      }
+    } : {}),
     perfil: profileData(profile),
     ambientes: snapshot.categories.map(category => ({
       nome: category.name,

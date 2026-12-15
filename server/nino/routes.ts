@@ -19,6 +19,8 @@ import {
   NINO_MAX_MESSAGE_LENGTH,
   NINO_MODES,
   NINO_RATINGS,
+  hasNinoRoom,
+  isNinoScreen,
   type NinoMode,
   type NinoRating,
   type NinoReply,
@@ -164,6 +166,9 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
     const mode: NinoMode = (NINO_MODES as readonly string[]).includes(req.body?.mode) ? req.body.mode : 'box';
     // Versão do aviso de conversas aceito no app. Sem ela (cliente antigo ou recusa), o texto não é guardado.
     const noticeVersion = typeof req.body?.noticeVersion === 'string' && req.body.noticeVersion.length <= 40 ? req.body.noticeVersion : null;
+    // Tela aberta no app, de vocabulário fechado. Valor desconhecido é ignorado e não vai para log nenhum.
+    const screen = isNinoScreen(req.body?.screen) ? req.body.screen : null;
+    const rawRoom = typeof req.body?.categoryId === 'string' && req.body.categoryId.length <= 64 ? req.body.categoryId : null;
     // Aleatório, sem relação com a conta: é o que o app usa para avaliar. Nunca vai para log nem analytics.
     const replyId = randomUUID();
 
@@ -172,6 +177,8 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
       fetchCategories(pool, user.id, enxovalId),
       fetchItems(pool, user.id, enxovalId)
     ]);
+    // O cômodo aberto só vale se for deste enxoval. Um que foi apagado não pode quebrar a conversa: é ignorado.
+    const roomId = screen && hasNinoRoom(screen) && categories.some(category => category.id === rawRoom) ? rawRoom : null;
     const model = getNinoModel();
     if (!model) throw new HttpError(503, UNAVAILABLE_MESSAGE, 'NINO_UNAVAILABLE');
 
@@ -226,7 +233,8 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
         message,
         mode,
         assess: makeAssessor(profile, items),
-        today: todayInSaoPaulo()
+        today: todayInSaoPaulo(),
+        screen: screen ? { id: screen, roomId } : null
       });
     } catch (err) {
       // Chamadas já pagas entram no teto do dia, mesmo sem resposta para a pessoa.
