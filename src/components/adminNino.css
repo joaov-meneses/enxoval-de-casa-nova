@@ -1,0 +1,139 @@
+/* /admin, painel do Nino: cartões empilhados, sem tabela larga, para caber em 320 px. */
+.admin-nino {
+  min-width: 0;
+}
+.admin-nino .admin-users-heading {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.admin-nino h3 {
+  margin: 24px 0 8px;
+  font-size: 17px;
+  color: var(--cm-text);
+}
+.admin-nino-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.admin-nino-chips button,
+.admin-nino .admin-nino-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--cm-sand);
+  border-radius: 12px;
+  background: var(--cm-bg);
+  color: var(--cm-text);
+  font-size: 13px;
+  transition: background-color 160ms ease;
+}
+.admin-nino-chips button[aria-pressed="true"] {
+  border-color: var(--cm-action);
+  background: var(--cm-action);
+  color: var(--cm-bg);
+}
+.admin-nino button:focus-visible {
+  outline: 2px solid var(--cm-primary-dark);
+  outline-offset: 2px;
+}
+.admin-nino-top {
+  margin: 16px 0;
+  font-family: var(--font-serif);
+  font-size: 20px;
+  line-height: 1.35;
+}
+.admin-nino-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 118px), 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.admin-nino-stats > div,
+.admin-nino-conversations > li {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--cm-sand);
+  border-radius: 14px;
+  background: var(--cm-bg);
+}
+.admin-nino-stats dt {
+  font-size: 12px;
+}
+.admin-nino-stats dd {
+  margin: 0;
+  font-weight: 700;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.admin-nino-stats dd.admin-nino-note {
+  font-weight: 400;
+  font-size: 12px;
+}
+.admin-nino-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  column-gap: 24px;
+}
+.admin-nino-bars ul,
+.admin-nino-days,
+.admin-nino-conversations {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-nino-bars li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  font-size: 13px;
+}
+.admin-nino-bars i {
+  grid-column: 1 / -1;
+  height: 8px;
+  min-width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--cm-primary);
+}
+.admin-nino-days li {
+  display: grid;
+  gap: 2px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--cm-sand);
+  font-size: 13px;
+}
+.admin-nino-conversations p {
+  margin: 0 0 6px;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.admin-nino-conversations .admin-nino-meta {
+  font-size: 12px;
+  font-weight: 700;
+}
+.admin-nino-note {
+  margin: 8px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.admin-nino-conversations .admin-nino-warning {
+  color: var(--cm-primary-dark);
+  font-size: 12px;
+}
+.admin-nino .admin-nino-more {
+  margin-top: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-nino * {
+    transition: none;
+    animation: none;
+  }
+}
