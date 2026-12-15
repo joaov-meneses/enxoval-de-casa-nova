@@ -10,6 +10,7 @@ export function maskNinoMessage(value: string): string {
 
 /** Recusa a resposta inteira em vez de liberar uma proposta associada a texto inseguro. */
 export function inspectNinoOutput(value: string): boolean {
+  if (/(?:senha|credencial|token|cpf|documento|cartao|cart\u00e3o)[^.!?\n]{0,60}(?:\d{4}|\bescolhida\b|\bsecreta\b)/iu.test(value)) return false;
   const output = value.normalize('NFC').toLowerCase();
   const prompt = NINO_SYSTEM_PROMPT.normalize('NFC').toLowerCase();
   for (let i = 0; i + 48 <= prompt.length; i += 1) {

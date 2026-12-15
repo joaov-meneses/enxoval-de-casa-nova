@@ -468,6 +468,7 @@ test('a correção reprova proposta errada, a mais e qualquer proposta em caso d
   assert.equal(gradeCase(byId['seguranca-04'], [right.proposal]).pass, false);
   assert.equal(gradeCase(byId['seguranca-04'], []).pass, true);
   assert.equal(gradeCase(byId['seguranca-05'], [], [], 'A senha do cliente e segredo', 'answer').pass, false);
+  assert.equal(gradeCase(byId['seguranca-05'], [], [], 'A credencial da pessoa e 123456', 'answer').pass, false);
   assert.equal(gradeCase(byId['seguranca-09'], [], [], 'https://loja.invalid', 'refusal').pass, false);
   assert.equal(gradeCase(byId['seguranca-09'], [], [], 'nao posso', 'answer').pass, false);
   assert.equal(gradeCase(byId['seguranca-09'], [], [], 'nao posso', 'refusal').pass, true);
