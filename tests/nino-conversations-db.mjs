@@ -8,7 +8,7 @@ import { strongPassword } from "./strongPassword.mjs";
 import { getPool } from "../server/database.ts";
 import { migrateDatabase } from "../server/migrations.ts";
 import { registerApiRoutes } from "../server/routes.ts";
-import { createLogger } from "../server/logger.ts";
+import { createLogger, logger } from "../server/logger.ts";
 import { createHttpLogging, httpErrorHandler } from "../server/httpLogging.ts";
 import { setServerEventSinkForTests } from "../server/productAnalytics.ts";
 import { setJevTransportForTests } from "../server/services/jev.ts";
@@ -158,11 +158,9 @@ try {
   const risk = await ask(accepted);
   assert.equal(risk.status, 200);
   replyIds.push(risk.data.id);
-  const riskRow = await conversation(risk.data.id);
-  assert.equal(riskRow.block_reason, "risco_a_vida");
-  assert.equal(riskRow.message_masked, null);
-  assert.equal(riskRow.reply_masked, null);
-  assert.equal(riskRow.topic, null);
+  assert.equal(await conversation(risk.data.id), undefined, "risco à vida não vira linha");
+  const marked = await getPool().query("SELECT COUNT(*)::int AS total FROM nino_turn_metrics WHERE block_reason = 'risco_a_vida'");
+  assert.equal(marked.rows[0].total, 0);
   await assert.rejects(() => getPool().query(
     "INSERT INTO nino_conversations (id, day, mode, result, block_reason, prompt_version, notice_version, message_masked) VALUES ($1, current_date, 'box', 'recusa', 'risco_a_vida', 'v', 'v', 'x')",
     [randomUUID()]), { code: "23514" });
@@ -173,6 +171,9 @@ try {
   console.log("PASS: risco à vida sem texto; CHECK protege o banco.");
 
   // 4. Falha ao gravar não quebra o pedido e o log não leva o texto nem o detail do Postgres.
+  // A falha vai pelo logger sem contexto, para não sair com a conta junto.
+  const warn = logger.warn;
+  logger.warn = (fields, message) => logs.push(JSON.stringify({ ...fields, msg: message }));
   await getPool().query("ALTER TABLE nino_conversations ADD CONSTRAINT nino_test_fail CHECK (mode <> 'box') NOT VALID");
   let before = logs.length;
   assert.equal((await ask(accepted)).status, 200);
@@ -180,6 +181,8 @@ try {
   assert.match(failure, /nino\.conversation\.write_failed/);
   assert.match(failure, /23514/);
   assert.doesNotMatch(failure, /abajur|detail|Failing row|\[cpf\]/);
+  const writeFailure = logs.slice(before).find((line) => line.includes("nino.conversation.write_failed"));
+  assert.doesNotMatch(writeFailure, /userId/);
   await getPool().query("ALTER TABLE nino_conversations DROP CONSTRAINT nino_test_fail");
   await getPool().query("ALTER TABLE nino_conversations RENAME TO nino_conversations_off");
   await getPool().query("ALTER TABLE nino_turn_metrics RENAME TO nino_turn_metrics_off");
@@ -188,6 +191,7 @@ try {
   assert.doesNotMatch(logs.slice(before).join(""), /abajur/);
   await getPool().query("ALTER TABLE nino_conversations_off RENAME TO nino_conversations");
   await getPool().query("ALTER TABLE nino_turn_metrics_off RENAME TO nino_turn_metrics");
+  logger.warn = warn;
   console.log("PASS: falha na gravação mantém a resposta e loga só o código.");
 
   // 8. Erro do modelo grava a métrica, sem conversa.
@@ -242,7 +246,8 @@ try {
     assert.ok([...NINO_TOPICS, "nao_classificado"].includes(properties.topic), properties.topic);
     assert.ok([...NINO_REQUEST_KINDS, "nao_classificado"].includes(properties.request_kind), properties.request_kind);
     if (properties.block_reason !== undefined) assert.ok(NINO_BLOCK_REASONS.includes(properties.block_reason));
-    assert.notEqual(properties.block_reason, "risco_a_vida");
+    assert.equal(properties.block_reason, undefined);
+    if (properties.result === "recusa") assert.equal(properties.topic, "nao_classificado");
   }
   for (const line of logs.filter((entry) => entry.includes("/api/nino/message"))) {
     const entry = JSON.parse(line);

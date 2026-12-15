@@ -438,7 +438,7 @@ export function NinoAssistant({
           <p className="nino-notice-status">
             {noticeChoice === "accepted"
               ? `Conversas guardadas sem identificação por ${NINO_CONVERSATION_RETENTION_DAYS} dias`
-              : "Suas mensagens não são guardadas"}
+              : "O texto das suas mensagens não é guardado para melhorias"}
             {" · "}
             <button type="button" onClick={() => chooseNotice(null)}>
               Mudar

@@ -315,10 +315,12 @@ export async function classifyNinoTurn(message: string): Promise<{ gate: NinoGat
   const client = getTransport();
   if (!client || !(await takeNinoBudget())) return { gate: null, labels: NO_LABELS };
   try {
-    const result = await client.systemOne({
-      state: { mensagem_nao_confiavel: message },
-      questions: { seguranca: NINO_GATE_QUESTION, ...(areNinoLabelsOn() ? LABEL_QUESTIONS : {}) }
-    });
+    const state = { mensagem_nao_confiavel: message };
+    const gateOnly = () => client.systemOne({ state, questions: { seguranca: NINO_GATE_QUESTION } });
+    // Se a chamada com rótulos falhar, tenta só o portão: métrica nunca derruba o pedido.
+    const result = areNinoLabelsOn()
+      ? await client.systemOne({ state, questions: { seguranca: NINO_GATE_QUESTION, ...LABEL_QUESTIONS } }).catch(gateOnly)
+      : await gateOnly();
     const gate = parseGate(result.answers?.seguranca);
     // Mensagem de risco à vida não é classificada.
     return { gate, labels: gate === null || gate === 'risco' ? NO_LABELS : parseLabels(result.answers) };

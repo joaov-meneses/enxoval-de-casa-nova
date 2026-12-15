@@ -28,7 +28,7 @@ import { getNinoModel, isNinoConfigured, NINO_MODEL_ID, NinoTurnError, runNinoTu
 import { isNinoBudgetExhausted } from './budget.ts';
 import { NINO_PROMPT_VERSION } from './prompts.ts';
 import { loadNinoHistory, saveNinoHistory } from './history.ts';
-import { rateNinoConversation, recordNinoTurn } from './conversations.ts';
+import { latencyBucketMs, rateNinoConversation, recordNinoTurn } from './conversations.ts';
 import type { NinoAssessor, NinoSnapshot } from './tools.ts';
 import { computeRoomSlots } from '../../shared/lockedRooms.ts';
 
@@ -269,6 +269,8 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
     recordMetric('nino_request');
     const latencyMs = Date.now() - started;
     const { labels } = result;
+    // Recusa vai neutra: senão o que falta no evento revelaria um caso de risco à vida, que é dado de saúde.
+    const shared = labels.result === 'recusa' ? { topic: null, kind: null } : labels;
     // Sem texto de pedido nem de resposta: só o necessário para custo, qualidade e conversão.
     captureServerEvent(user.id, 'nino_request', {
       mode,
@@ -283,12 +285,11 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
       output_tokens: result.usage.outputTokens,
       cache_read_tokens: result.usage.cacheReadTokens,
       cost_usd: Number((result.usage.costMicros / 1_000_000).toFixed(6)),
-      latency_ms: latencyMs,
+      // Em faixas: o valor exato ligaria a conta à linha de `nino_turn_metrics`.
+      latency_ms: latencyBucketMs(latencyMs),
       result: labels.result,
-      topic: labels.topic ?? 'nao_classificado',
-      request_kind: labels.kind ?? 'nao_classificado',
-      // Risco à vida é dado de saúde: nunca vai junto da conta.
-      ...(labels.blockReason && labels.blockReason !== 'risco_a_vida' ? { block_reason: labels.blockReason } : {})
+      topic: shared.topic ?? 'nao_classificado',
+      request_kind: shared.kind ?? 'nao_classificado'
     });
     // Sem a pessoa: rótulos, números e, só com o aviso aceito, o texto mascarado. Uma falha aqui não afeta a resposta.
     await recordNinoTurn(pool, {

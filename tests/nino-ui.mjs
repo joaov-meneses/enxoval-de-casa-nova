@@ -159,7 +159,7 @@ try {
     await page.getByRole('button', { name: /Pedir ao Nino/ }).click();
     await dialog.waitFor();
     await expect(notice).toHaveCount(0);
-    await expect(dialog.getByText('Suas mensagens não são guardadas', { exact: false })).toBeVisible();
+    await expect(dialog.getByText('O texto das suas mensagens não é guardado', { exact: false })).toBeVisible();
     if (width === 375) {
       const messages = [];
       await page.route('**/api/nino/message', (route) => {

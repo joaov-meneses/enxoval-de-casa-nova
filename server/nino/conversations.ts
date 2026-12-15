@@ -3,7 +3,7 @@
 // Toda falha loga apenas o código: o erro do Postgres traz a linha inteira, com o texto, em `detail`.
 import { randomUUID } from 'node:crypto';
 import type { Queryable } from '../database.ts';
-import { getLogger } from '../logger.ts';
+import { logger } from '../logger.ts';
 import {
   NINO_CONVERSATION_NOTICE_VERSION,
   NINO_CONVERSATION_RETENTION_DAYS,
@@ -39,7 +39,7 @@ export interface NinoTurnRecord {
 
 function warnFailure(event: string, err: unknown) {
   const code = (err as { code?: unknown } | null)?.code;
-  getLogger().warn({ event, code: typeof code === 'string' ? code : undefined }, 'Falha no registro do Nino.');
+  logger.warn({ event, code: typeof code === 'string' ? code : undefined }, 'Falha no registro do Nino.');
 }
 
 /**
@@ -72,28 +72,30 @@ async function maskedTexts(queryable: Queryable, conversation: NonNullable<NinoT
 
 /** Nunca lança: métrica e conversa não podem quebrar o pedido. */
 export async function recordNinoTurn(queryable: Queryable, input: NinoTurnRecord) {
-  const { mode, labels, conversation } = input;
+  const { mode, conversation } = input;
+  // Risco à vida é dado de saúde: não fica marcado em lugar nenhum nem gera linha de conversa.
+  const risk = input.labels.blockReason === 'risco_a_vida';
+  const labels = risk ? { ...input.labels, blockReason: 'nao_classificado' as const } : input.labels;
   const latencyMs = Math.max(0, Math.round(input.latencyMs));
   const costMicros = Math.max(0, Math.round(input.costMicros));
   try {
     await queryable.query(
       `INSERT INTO nino_turn_metrics (id, day, mode, result, block_reason, latency_ms, cost_micros, prompt_version)
        VALUES ($1, ${TODAY_SQL}, $2, $3, $4, $5, $6, $7)`,
-      [randomUUID(), mode, labels.result, labels.blockReason, latencyMs, costMicros, NINO_PROMPT_VERSION]
+      [randomUUID(), mode, labels.result, labels.blockReason, latencyMs, costBucketMicros(costMicros), NINO_PROMPT_VERSION]
     );
   } catch (err) {
     warnFailure('nino.metrics.write_failed', err);
   }
-  if (!conversation) return;
+  if (!conversation || risk) return;
   try {
     const accepted = conversation.noticeVersion === NINO_CONVERSATION_NOTICE_VERSION;
-    const risk = labels.blockReason === 'risco_a_vida';
-    const texts = accepted && !risk ? await maskedTexts(queryable, conversation) : { message: null, reply: null };
+    const texts = accepted ? await maskedTexts(queryable, conversation) : { message: null, reply: null };
     await queryable.query(
       `INSERT INTO nino_conversations (id, day, mode, result, topic, request_kind, block_reason, prompt_version,
          notice_version, message_masked, reply_masked, latency_bucket_ms, cost_bucket_micros)
        VALUES ($1, ${TODAY_SQL}, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-      [conversation.id, mode, labels.result, risk ? null : labels.topic, risk ? null : labels.kind, labels.blockReason,
+      [conversation.id, mode, labels.result, labels.topic, labels.kind, labels.blockReason,
         NINO_PROMPT_VERSION, accepted ? NINO_CONVERSATION_NOTICE_VERSION : null, texts.message, texts.reply,
         latencyBucketMs(latencyMs), costBucketMicros(costMicros)]
     );

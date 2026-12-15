@@ -31,7 +31,9 @@ const PATTERNS: [RegExp, string][] = [
   [/(?<![\p{L}\p{N}])(?:(?:\+?55[\s.-]?)?(?:\(\d{2}\)|\d{2})[\s.-]?(?:9[\s.]?\d{4}|[2-8]\d{3})[\s.-]?\d{4}|9\d{4}[\s.-]?\d{4}|[2-9]\d{3}[\s-]\d{4})(?!\d)/gu, '[telefone]'],
   [/(?<!\d)\d{2}\.?\d{3}-?\d{3}(?!\d)/g, '[cep]'],
   [word('(?:rua|r\\.|avenida|av\\.?|travessa|alameda|estrada|rodovia|praça|praca)\\s+[^,;!?\\n\\[\\]]{1,60}?,?\\s*(?:(?:n[º°]|número|numero|n\\.)\\s*)?\\d{1,5}(?![\\p{L}\\p{N}])'), '[endereco]'],
-  [word(`(?:apartamento|apto\\.?|ap\\.?|bloco|bl\\.?|quadra|qd\\.?|lote|casa|n[º°]\\.?|número|numero)\\s*\\d{1,5}[a-z]?${AFTER}`), '[endereco]'],
+  [word(`(?:apartamento|apto\\.?|ap\\.?|bloco|bl\\.?|quadra|qd\\.?|n[º°]\\.?|número|numero)\\s*\\d{1,5}[a-z]?${AFTER}`), '[endereco]'],
+  // "casa 3 quartos" e "lote 2 de toalhas" são pedidos comuns, não endereço.
+  [word(`(?:casa|lote)\\s*\\d{1,5}[a-z]?${AFTER}(?!\\s+(?:de|quartos?|camas?|banheiros?|c[oô]modos|pessoas|moradores)(?![\\p{L}]))`), '[endereco]'],
   [/(?<!\d)\d(?:[\s.()/-]*\d){10,}(?!\d)/g, '[numero]']
 ];
 
