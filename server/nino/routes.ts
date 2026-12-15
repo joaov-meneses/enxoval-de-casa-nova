@@ -31,7 +31,8 @@ import { isNinoBudgetExhausted } from './budget.ts';
 import { NINO_PROMPT_VERSION } from './prompts.ts';
 import { loadNinoHistory, saveNinoHistory } from './history.ts';
 import { latencyBucketMs, rateNinoConversation, recordNinoTurn } from './conversations.ts';
-import type { NinoAssessor, NinoSnapshot } from './tools.ts';
+import { createNinoDataSource } from './data.ts';
+import { NINO_TOOLS, type NinoAssessor, type NinoSnapshot } from './tools.ts';
 import { computeRoomSlots } from '../../shared/lockedRooms.ts';
 
 export interface NinoDependencies {
@@ -74,6 +75,13 @@ async function reserveRequest(queryable: Queryable, userId: string, limit: numbe
     RETURNING requests
   `, [userId, limit]);
   return result.rows[0]?.requests ?? null;
+}
+
+/** Papel no enxoval da sessão: só o dono recebe proposta de data da mudança. */
+async function memberRole(queryable: Queryable, userId: string, enxovalId: string) {
+  const result = await queryable.query<{ role: string }>(
+    'SELECT role FROM enxoval_members WHERE enxoval_id = $1 AND user_id = $2', [enxovalId, userId]);
+  return result.rows[0]?.role === 'owner' ? 'owner' as const : 'editor' as const;
 }
 
 /** Falha do provedor não conta como pedido: a pessoa não recebeu ajuda. */
@@ -207,7 +215,9 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
       throw new HttpError(503, UNAVAILABLE_MESSAGE, 'NINO_UNAVAILABLE');
     }
     const limits = planLimits(plan);
+    const today = todayInSaoPaulo();
     const snapshot: NinoSnapshot = {
+      role: await memberRole(pool, user.id, enxovalId),
       categories: categories.map(category => ({ id: category.id, name: category.name })),
       items: items.map(item => ({
         id: item.id,
@@ -233,7 +243,8 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
         message,
         mode,
         assess: makeAssessor(profile, items),
-        today: todayInSaoPaulo(),
+        data: createNinoDataSource({ queryable: pool, enxovalId, items, profile, today }),
+        today,
         screen: screen ? { id: screen, roomId } : null
       });
     } catch (err) {
@@ -286,7 +297,8 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
       plan,
       model: NINO_MODEL_ID,
       prompt_version: NINO_PROMPT_VERSION,
-      tools: result.tools.map(tool => tool.name).join(',') || 'none',
+      // Só nomes de ferramentas que existem: o que o modelo inventar não vai para o analytics.
+      tools: result.tools.map(tool => tool.name).filter(name => NINO_TOOLS.some(tool => tool.name === name)).join(',') || 'none',
       proposals: result.proposals.length,
       model_calls: result.usage.calls,
       input_tokens: result.usage.inputTokens,

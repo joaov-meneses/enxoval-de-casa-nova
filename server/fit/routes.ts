@@ -239,6 +239,32 @@ async function refundRead(queryable: Queryable, userId: string) {
   );
 }
 
+/** Espaços e medidas de um enxoval. A rota e o Nino leem daqui; quem chama confere o acesso antes. */
+export async function loadFitData(queryable: Queryable, enxovalId: string): Promise<FitData> {
+  const [spaces, measurements] = await Promise.all([
+    queryable.query<SpaceRow>(`SELECT ${SPACE_COLUMNS} FROM room_spaces WHERE enxoval_id = $1 ORDER BY category_id, sort_order, created_at`, [enxovalId]),
+    queryable.query<{ item_id: string; width_cm: string | null; height_cm: string | null; depth_cm: string | null; space_id: string | null; source: MeasurementSource }>(`
+      SELECT m.item_id, m.width_cm, m.height_cm, m.depth_cm, m.source,
+        CASE WHEN s.category_id = i.category_id THEN m.space_id END AS space_id
+      FROM item_measurements m
+      JOIN items i ON i.id = m.item_id
+      LEFT JOIN room_spaces s ON s.id = m.space_id
+      WHERE i.enxoval_id = $1
+    `, [enxovalId]),
+  ]);
+  return {
+    spaces: spaces.rows.map(toSpace),
+    measurements: measurements.rows.map(row => ({
+      itemId: row.item_id,
+      widthCm: numberOrNull(row.width_cm),
+      heightCm: numberOrNull(row.height_cm),
+      depthCm: numberOrNull(row.depth_cm),
+      spaceId: row.space_id,
+      source: row.source,
+    })),
+  };
+}
+
 export function registerFitRoutes(router: Router, deps: FitDependencies) {
   const { requireUser, assertCategoryEditable } = deps;
   const writes = rateLimit(120, 60_000, 'Muitas alterações seguidas. Aguarde um instante.');
@@ -253,29 +279,7 @@ export function registerFitRoutes(router: Router, deps: FitDependencies) {
     const enxovalId = idParam(req.params.id, 'Enxoval');
     const pool = getPool();
     await requireMember(pool, user.id, enxovalId);
-    const [spaces, measurements] = await Promise.all([
-      pool.query<SpaceRow>(`SELECT ${SPACE_COLUMNS} FROM room_spaces WHERE enxoval_id = $1 ORDER BY category_id, sort_order, created_at`, [enxovalId]),
-      pool.query<{ item_id: string; width_cm: string | null; height_cm: string | null; depth_cm: string | null; space_id: string | null; source: MeasurementSource }>(`
-        SELECT m.item_id, m.width_cm, m.height_cm, m.depth_cm, m.source,
-          CASE WHEN s.category_id = i.category_id THEN m.space_id END AS space_id
-        FROM item_measurements m
-        JOIN items i ON i.id = m.item_id
-        LEFT JOIN room_spaces s ON s.id = m.space_id
-        WHERE i.enxoval_id = $1
-      `, [enxovalId]),
-    ]);
-    const data: FitData = {
-      spaces: spaces.rows.map(toSpace),
-      measurements: measurements.rows.map(row => ({
-        itemId: row.item_id,
-        widthCm: numberOrNull(row.width_cm),
-        heightCm: numberOrNull(row.height_cm),
-        depthCm: numberOrNull(row.depth_cm),
-        spaceId: row.space_id,
-        source: row.source,
-      })),
-    };
-    res.json(data);
+    res.json(await loadFitData(pool, enxovalId));
   }));
 
   router.post('/categories/:id/spaces', writes, asyncHandler(async (req, res) => {

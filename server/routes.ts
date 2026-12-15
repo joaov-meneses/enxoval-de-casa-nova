@@ -2154,6 +2154,13 @@ export function registerApiRoutes(app: Express, options?: { googleEndpoints?: Go
       if (!room.rowCount) throw new HttpError(404, 'Ambiente não encontrado.');
       // Cômodo trancado não sai; excluir um aberto devolve a vaga (a pessoa escolhe outro para abrir).
       if (isRoomLocked(await loadRoomAccess(client, enxovalId, { lock: true }), req.params.id)) throw lockedRoomError();
+      // `onlyIfEmpty`: o desfazer de "criar ambiente" não pode apagar item que outra pessoa pôs nesse meio-tempo.
+      if (req.query.onlyIfEmpty === '1') {
+        // Trava o ambiente: nenhum item entra entre a conferência e a exclusão.
+        await client.query('SELECT 1 FROM categories WHERE id = $1 AND enxoval_id = $2 FOR UPDATE', [req.params.id, enxovalId]);
+        const used = await client.query('SELECT 1 FROM items WHERE category_id = $1 LIMIT 1', [req.params.id]);
+        if (used.rowCount) throw new HttpError(409, 'O ambiente já tem itens; não dá para desfazer.');
+      }
       // Os itens do ambiente são removidos junto (ON DELETE CASCADE).
       await client.query('DELETE FROM categories WHERE id = $1 AND enxoval_id = $2', [req.params.id, enxovalId]);
     });
