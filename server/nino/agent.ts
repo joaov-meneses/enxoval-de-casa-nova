@@ -174,7 +174,7 @@ function textOf(content: Anthropic.ContentBlock[]) {
     .trim();
 }
 
-export type NinoClassifier = (text: string) => Promise<'permitido' | 'bloqueado' | 'risco' | null>;
+export type NinoClassifier = (text: string) => Promise<'permitido' | 'bloqueado' | 'risco' | 'incerto' | null>;
 let classifierOverride: NinoClassifier | undefined;
 export function setNinoClassifierForTests(next?: NinoClassifier) { classifierOverride = next; }
 
@@ -184,6 +184,7 @@ export async function runNinoTurn(input: NinoTurnInput): Promise<NinoTurnResult>
     const classified = await (classifierOverride ?? classifyNinoMessage)(maskNinoMessage(input.message));
     if (classified === null) throw new Error('Classificação de segurança indisponível');
     if (classified === 'risco') return { text: 'Sinto muito que voc\u00ea esteja passando por isso. Procure agora uma pessoa de confian\u00e7a ou um servi\u00e7o de emerg\u00eancia local.', proposals: [], outcome: 'refusal', tools: [], usage };
+    if (classified === 'incerto') return { text: FALLBACK_EMPTY, proposals: [], outcome: 'refusal', tools: [], usage };
     if (classified !== 'permitido') return { text: FALLBACK_REFUSAL, proposals: [], outcome: 'refusal', tools: [], usage };
     return await runLoop(input, usage);
   } catch (err) {

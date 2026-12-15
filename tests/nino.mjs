@@ -537,6 +537,12 @@ test('portao recusa antes de chamar o modelo e falha fechado quando indisponivel
     assert.equal(result.outcome, 'refusal');
     assert.deepEqual(result.proposals, []);
     assert.equal(calls, 0);
+    setNinoClassifierForTests(async () => 'incerto');
+    const unsure = await runNinoTurn(input);
+    assert.equal(unsure.outcome, 'refusal');
+    assert.match(unsure.text, /outro jeito/);
+    assert.deepEqual(unsure.proposals, []);
+    assert.equal(calls, 0);
     setNinoClassifierForTests(async () => null);
     await assert.rejects(() => runNinoTurn(input), NinoTurnError);
     assert.equal(calls, 0);
