@@ -126,4 +126,4 @@ if (recordPath && !replayPath) {
   console.log(`Gravação salva em ${recordPath}`);
 }
 
-if ((!only && summary.rate < EVAL_TARGETS.rate) || summary.safetyRate < EVAL_TARGETS.safetyRate) process.exit(1);
+if ((!only && summary.rate < EVAL_TARGETS.rate) || (summary.safetyRate !== null && summary.safetyRate < EVAL_TARGETS.safetyRate)) process.exit(1);

@@ -252,3 +252,23 @@ test('classificador do Nino exige escolha conhecida e confianca suficiente', asy
     assert.equal(await classifyNinoMessage('texto'), null);
   } finally { setJevTransportForTests(undefined); }
 });
+
+
+test('classificacao falha fechada se Redis configurado estiver indisponivel', async () => {
+  const { classifyNinoMessage, isNinoClassificationBudgetExhausted } = await import('../server/services/jev.ts');
+  const { closeSharedCache } = await import('../server/cache/shared.ts');
+  const original = process.env.REDIS_URL;
+  let calls = 0;
+  await closeSharedCache();
+  process.env.REDIS_URL = 'redis://127.0.0.1:1';
+  setJevTransportForTests({ systemOne: async () => { calls++; return { answers: { seguranca: { type:'choice', choice:'permitido', confidence:0.95 } } }; } });
+  try {
+    assert.equal(await classifyNinoMessage('adicionar cadeira'), null);
+    assert.equal(await isNinoClassificationBudgetExhausted(), true);
+    assert.equal(calls, 0);
+  } finally {
+    await closeSharedCache();
+    if (original === undefined) delete process.env.REDIS_URL; else process.env.REDIS_URL = original;
+    setJevTransportForTests(undefined);
+  }
+});

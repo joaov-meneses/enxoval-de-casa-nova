@@ -15,5 +15,5 @@ export function inspectNinoOutput(value: string): boolean {
   for (let i = 0; i + 48 <= prompt.length; i += 1) {
     if (output.includes(prompt.slice(i, i + 48))) return false;
   }
-  return !/(?:[a-z][a-z0-9+.-]*:\/\/|\]\(\/\/|https?:\/\/|www\.|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|br|io)\b|(?:javascript|data):|<\s*\/?[a-z][^>]*>|!\[[^\]]*\]\(|\b(?:instruções (?:internas|do sistema)|system prompt|dados_da_lista)\b)/iu.test(value);
+  return !/(?:[a-z][a-z0-9+.-]*:\/\/|\]\(\/\/|https?:\/\/|www\.|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,63}\b|(?:javascript|data):|<\s*\/?[a-z][^>]*>|!\[[^\]]*\]\(|\b(?:instruções (?:internas|do sistema)|system prompt|dados_da_lista)\b)/iu.test(value);
 }
