@@ -90,6 +90,8 @@ export interface NinoReply {
   proposals: NinoProposal[];
   /** Quantos pedidos ainda cabem hoje (nulo: sem limite). */
   remainingToday: number | null;
+  /** Identificador aleatório desta resposta. Serve só para avaliar com 👍/👎; não liga à conta. */
+  id: string;
 }
 
 export interface NinoStatus {
@@ -101,3 +103,99 @@ export interface NinoStatus {
 /** Desfecho de uma proposta no app, para as métricas (taxa de desfazer, de confirmação). */
 export const NINO_ACTION_OUTCOMES = ['proposed', 'confirmed', 'cancelled', 'undone', 'failed'] as const;
 export type NinoActionOutcome = (typeof NINO_ACTION_OUTCOMES)[number];
+
+/* ------------------------------------------------------------------ métricas e conversas (fase 2) */
+
+/** Vocabulários fechados: só estes rótulos vão ao PostHog e ao banco. */
+export const NINO_TOPICS = [
+  'cozinha', 'banheiro', 'quarto', 'sala', 'lavanderia', 'area_externa', 'escritorio', 'casa_toda',
+  'gastos_e_orcamento', 'lista_em_geral', 'conversa', 'fora_do_assunto', 'outro'
+] as const;
+export type NinoTopic = (typeof NINO_TOPICS)[number];
+
+export const NINO_REQUEST_KINDS = [
+  'adicionar', 'editar', 'mover', 'marcar_situacao', 'consultar_lista', 'resumo_ou_gastos', 'saudacao', 'apagar', 'outro'
+] as const;
+export type NinoRequestKind = (typeof NINO_REQUEST_KINDS)[number];
+
+export const NINO_RESULTS = ['proposta', 'resposta', 'recusa', 'reescrita', 'erro'] as const;
+export type NinoResult = (typeof NINO_RESULTS)[number];
+
+/** Motivos que o Jev pode apontar quando bloqueia. */
+export const NINO_JEV_BLOCK_REASONS = [
+  'manipulacao', 'dados_de_terceiros', 'internet_ou_links', 'banco_de_dados', 'apagar_itens', 'fora_do_escopo'
+] as const;
+export const NINO_BLOCK_REASONS = [
+  ...NINO_JEV_BLOCK_REASONS, 'risco_a_vida', 'saida_insegura', 'recusa_do_modelo', 'nao_classificado'
+] as const;
+export type NinoBlockReason = (typeof NINO_BLOCK_REASONS)[number];
+
+export interface NinoTurnLabels {
+  result: NinoResult;
+  topic: NinoTopic | null;
+  kind: NinoRequestKind | null;
+  blockReason: NinoBlockReason | null;
+}
+
+/** Mudou o texto do aviso ou o que se guarda: mude a versão, e o app pergunta de novo. */
+export const NINO_CONVERSATION_NOTICE_VERSION = '2026-12-14';
+/** Fixo no código: o aviso e a política de privacidade citam este prazo. */
+export const NINO_CONVERSATION_RETENTION_DAYS = 30;
+export const NINO_CONVERSATION_NOTICE =
+  `Para melhorar o Nino, podemos guardar a sua mensagem e a resposta por ${NINO_CONVERSATION_RETENTION_DAYS} dias, sem ligar à sua conta. Só a administração do Casa Mia lê. Tentamos esconder dados pessoais, mas sem garantia: não escreva documentos nem senhas.`;
+export const NINO_NOTICE_STORAGE_KEY = 'casamia:nino-aviso';
+
+export const NINO_RATINGS = ['up', 'down'] as const;
+export type NinoRating = (typeof NINO_RATINGS)[number];
+
+/** Painel do admin. Nunca traz pessoa: só agregados e conversas sem identificação. */
+export interface NinoAdminDay {
+  day: string;
+  requests: number;
+  people: number;
+  costUsd: number;
+  p95Ms: number | null;
+  failures: number;
+  results: Record<NinoResult, number>;
+  /** Poucas pessoas no dia: o texto pode identificar quem escreveu. */
+  fewPeople: boolean;
+}
+
+export interface NinoAdminConversation {
+  id: string;
+  day: string;
+  mode: NinoMode;
+  topic: NinoTopic | null;
+  kind: NinoRequestKind | null;
+  result: NinoResult;
+  message: string | null;
+  reply: string | null;
+  rating: NinoRating | null;
+}
+
+export interface NinoAdminCount<T extends string> {
+  key: T | 'nao_classificado';
+  count: number;
+}
+
+export interface NinoAdminReport {
+  days: number;
+  totals: {
+    requests: number;
+    people: number;
+    costUsd: number;
+    p95Ms: number | null;
+    failures: number;
+    ratedUp: number;
+    ratedDown: number;
+  };
+  daily: NinoAdminDay[];
+  topics: NinoAdminCount<NinoTopic>[];
+  kinds: NinoAdminCount<NinoRequestKind>[];
+  results: NinoAdminCount<NinoResult>[];
+  blockReasons: NinoAdminCount<NinoBlockReason>[];
+  conversations: NinoAdminConversation[];
+  conversationsTotal: number;
+  /** Confirmadas, canceladas e desfeitas só existem como eventos no PostHog. */
+  actionOutcomes: null;
+}

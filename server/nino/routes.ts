@@ -1,6 +1,7 @@
 // Rotas do Nino: POST /api/nino/message (pedido na caixa ou no chat) e GET /api/nino/status.
 // O servidor lê a lista, chama o modelo e devolve propostas. Quem grava é o app, pelas rotas de itens, depois que a
 // pessoa confirma: limites do plano e validações continuam num lugar só.
+import { randomUUID } from 'node:crypto';
 import type { Request, Router } from 'express';
 import { getPool, type Queryable } from '../database.ts';
 import { asyncHandler, HttpError, rateLimit } from '../security.ts';
@@ -265,6 +266,7 @@ export function registerNinoRoutes(router: Router, deps: NinoDependencies) {
     });
 
     const reply: NinoReply = {
+      id: randomUUID(),
       text: result.text,
       proposals: result.proposals,
       remainingToday: plan === 'free' ? Math.max(dailyLimit - used, 0) : null
