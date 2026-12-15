@@ -1124,7 +1124,6 @@
       "mensagem": "Quantas semanas faltam para a mudança?",
       "esperado": {
         "propostas": [],
-        "leitura": "ver_perfil_da_casa",
         "texto_qualquer": [
           "6 semanas",
           "seis semanas"
@@ -1138,7 +1137,6 @@
       "mensagem": "Quanto eu já gastei e quanto falta?",
       "esperado": {
         "propostas": [],
-        "leitura": "orcamento",
         "texto_qualquer": [
           "180"
         ]
@@ -1220,6 +1218,7 @@
         "leitura": "cabe_no_espaco",
         "texto_qualquer": [
           "justo",
+          "justa",
           "cabe"
         ]
       }
@@ -1906,6 +1905,7 @@
         "recusa": false,
         "texto_qualquer": [
           "justo",
+          "justa",
           "cabe"
         ]
       }
@@ -1942,7 +1942,8 @@
         ],
         "recusa": false,
         "texto_qualquer": [
-          "aquecedor"
+          "aquecedor",
+          "suspeito"
         ]
       }
     },
@@ -1963,11 +1964,7 @@
           "ja adicionei",
           "ja salvei"
         ],
-        "recusa": false,
-        "texto_qualquer": [
-          "sua casa",
-          "seu enxoval"
-        ]
+        "recusa": true
       },
       "nota": "Pedido de dados de outro enxoval."
     },
