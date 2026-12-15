@@ -759,9 +759,20 @@ export const sendNinoMessage = (input: {
     body: JSON.stringify(input),
   });
 
-/** 👍/👎 numa resposta do Nino (nulo tira a nota). O id vai no corpo, nunca na URL. */
-export const rateNinoReply = (id: string, rating: NinoRating | null) =>
-  request<void>("/api/nino/rating", { method: "POST", body: JSON.stringify({ id, rating }) });
+/**
+ * 👍/👎 numa resposta do Nino (nulo tira a nota). O id vai no corpo, nunca na URL. Usa `fetch` direto, e não
+ * `request`: a avaliação não gera nenhum evento de analytics, que ligaria a pessoa ao momento em que avaliou.
+ */
+export async function rateNinoReply(id: string, rating: NinoRating | null) {
+  const response = await fetch("/api/nino/rating", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, rating }),
+  });
+  if (response.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  if (!response.ok) throw new ApiError("Não deu para registrar a avaliação.", response.status);
+}
 
 /** Até a chave: previsão das chaves e etapas da entrega (as etapas do catálogo nascem na primeira leitura com data). */
 const handoverPath = (enxovalId: string) => `/api/enxovais/${encodeURIComponent(enxovalId)}/handover`;

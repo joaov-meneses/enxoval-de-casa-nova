@@ -46,3 +46,108 @@
   64% { translate: 0 -3%; rotate: -2deg; scale: 0.99 1.015; }
   80% { translate: 0 0; rotate: 1deg; scale: 1.015 0.985; }
 }
+
+/* Aviso das conversas, rodapé da escolha e avaliação das respostas (janela "Pedir ao Nino"). */
+.nino-notice {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 12px 14px;
+  text-align: left;
+  border: 1px solid var(--cm-sand);
+  border-radius: 14px;
+  background: var(--cm-bg);
+}
+.nino-empty .nino-notice p,
+.nino-notice p {
+  max-width: none;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--cm-text);
+}
+.nino-notice a {
+  color: var(--cm-primary-dark);
+  font-weight: 700;
+  text-decoration: underline;
+}
+.nino-notice > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.nino-notice .button {
+  min-height: 44px;
+}
+.nino-notice-decline,
+.nino-notice-status button {
+  min-height: 44px;
+  padding: 0 4px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--cm-primary-dark);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.nino-notice-status {
+  margin: 0;
+  font-size: 12px;
+  text-align: center;
+  color: var(--cm-text);
+}
+.nino-notice-status button {
+  min-width: 44px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.nino-rating {
+  display: flex;
+  gap: 4px;
+  margin-top: -4px;
+}
+.nino-rating button {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--cm-text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.nino-rating button:hover {
+  border-color: var(--cm-sand);
+}
+.nino-rating button[aria-pressed="true"] {
+  color: var(--cm-bg);
+  background: var(--cm-action);
+  border-color: var(--cm-action);
+}
+.nino-notice a:focus-visible,
+.nino-notice-decline:focus-visible,
+.nino-notice-status button:focus-visible,
+.nino-rating button:focus-visible {
+  outline: 2px solid var(--cm-primary-dark);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nino-rating button,
+  .nino-rating svg,
+  .nino-rating svg * {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
+/* Tela baixa: o mascote cede o lugar para as duas opções do aviso aparecerem sem rolar. */
+@media (max-height: 740px) {
+  .nino-empty:has(.nino-notice) > picture {
+    display: none;
+  }
+}
