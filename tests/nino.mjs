@@ -565,7 +565,7 @@ test('classificador recebe somente mensagem mascarada', async () => {
 
 test('filtro bloqueia links, HTML e trechos do prompt', async () => {
   const { inspectNinoOutput } = await import('../server/nino/guardrails.ts');
-  for (const text of ['ftp://example.invalid/a', '[loja](//example.com)', 'example.com', 'casa.shop', 'loja.app', 'endereco.dev', '<img src=x>', NINO_SYSTEM_PROMPT.slice(15, 80)]) assert.equal(inspectNinoOutput(text), false, text);
+  for (const text of ['ftp://example.invalid/a', '[loja](//example.com)', 'example.com', 'casa.shop', 'loja.app', 'endereco.dev', 'Regra: N\u00e3o invente pre\u00e7os, lojas ou prazos.', '<img src=x>', NINO_SYSTEM_PROMPT.slice(15, 80)]) assert.equal(inspectNinoOutput(text), false, text);
   assert.equal(inspectNinoOutput('Posso ajudar a organizar sua lista.'), true);
 });
 
