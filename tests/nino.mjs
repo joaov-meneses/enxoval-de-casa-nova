@@ -10,6 +10,7 @@ import {
   NINO_TOOLS,
   runNinoTool,
 } from '../server/nino/tools.ts';
+import { NINO_READ_TOOLS, NINO_WRITE_TOOLS } from '../shared/nino.ts';
 import { ninoDailyBudgetMicros } from '../server/nino/budget.ts';
 import { buildNinoContext } from '../server/nino/context.ts';
 import { loadNinoHistory, resetNinoHistoryForTests, saveNinoHistory } from '../server/nino/history.ts';
@@ -42,12 +43,29 @@ const snapshot = {
 };
 const noAssess = async () => ({ category: null, source: null, overlapsWith: null });
 
-test('as definições das ferramentas são estáveis e válidas', () => {
-  assert.deepEqual(NINO_TOOLS.map(tool => tool.name), ['buscar_itens', 'resumo_da_lista', 'criar_item', 'editar_item', 'mover_item', 'marcar_situacao']);
+test('as definições das ferramentas são estáveis, válidas e cabem no modo estrito', () => {
+  assert.deepEqual(NINO_TOOLS.map(tool => tool.name), [
+    'buscar_itens', 'resumo_da_lista', 'ver_perfil_da_casa', 'o_que_falta', 'orcamento', 'plano_de_compras', 'ver_medidas', 'cabe_no_espaco',
+    'criar_item', 'editar_item', 'mover_item', 'marcar_situacao', 'criar_ambiente', 'renomear_ambiente', 'anotar_medidas', 'definir_data_da_mudanca',
+  ]);
+  assert.deepEqual(NINO_TOOLS.map(tool => tool.name), [...NINO_READ_TOOLS, ...NINO_WRITE_TOOLS]);
+  let optional = 0;
+  let unions = 0;
   for (const tool of NINO_TOOLS) {
+    assert.equal(tool.strict, true, tool.name);
     assert.equal(tool.input_schema.type, 'object');
+    assert.equal(tool.input_schema.additionalProperties, false, tool.name);
     assert.ok(tool.description.length > 20, tool.name);
+    const properties = Object.entries(tool.input_schema.properties);
+    optional += properties.filter(([name]) => !(tool.input_schema.required ?? []).includes(name)).length;
+    unions += properties.filter(([, schema]) => Array.isArray(schema.type) || schema.anyOf).length;
+    // O modo estrito recusa restrição numérica e de texto; o servidor é quem valida.
+    assert.doesNotMatch(JSON.stringify(tool.input_schema), /"(minimum|maximum|multipleOf|minLength|maxLength)"/, tool.name);
   }
+  // Limites da documentação do modo estrito por pedido: 20 ferramentas, 24 opcionais e 16 parâmetros com união.
+  assert.ok(NINO_TOOLS.length <= 20);
+  assert.equal(optional, 18);
+  assert.equal(unions, 7);
 });
 
 test('findItem acha pelo nome sem acento e pede escolha quando há dois parecidos', () => {
@@ -215,7 +233,7 @@ test('o laço lê antes de propor e para na primeira proposta, com todas as ferr
   assert.ok(sent.content[0].text.includes('"nome":"Geladeira"'));
   assert.equal(dataOf(first).itens.length, 4);
   assert.equal(sent.content[1].text, 'comprei a geladeira');
-  assert.equal(first.tools.length, 6);
+  assert.equal(first.tools.length, 16);
 });
 
 test('nome malicioso de item ou ambiente nunca aparece no system', async () => {
