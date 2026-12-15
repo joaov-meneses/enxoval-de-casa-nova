@@ -4,6 +4,7 @@ import { consentRequired, onConsentChange, openConsentPreferences, readConsent }
 import { ArrowLeft } from "@/src/components/icons";
 import { Brand } from "./Brand";
 import { SUPPORT_EMAIL, PRIVACY_UPDATED, MERCHANT } from '../../shared/legal';
+import { NINO_CONVERSATION_RETENTION_DAYS } from '../../shared/nino';
 
 const UPDATED = PRIVACY_UPDATED;
 
@@ -240,7 +241,8 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
           clima da sua região, o perfil de gasto, o prazo da mudança e as
           preferências que você marcou no início: preocupações, objetivos no app,
           itens que já tem e o tipo de lista.
-          Para avaliar a segurança de cada pedido, enviamos também o texto da
+          Para avaliar a segurança de cada pedido e classificar o tema e o tipo dele,
+          na mesma consulta, enviamos também o texto da
           mensagem à TypeSafe, após tentar ocultar e-mails e sequências
           numéricas que possam conter dados pessoais. Essa proteção não
           identifica todos os dados: evite enviar senhas, documentos e informações sensíveis.
@@ -261,8 +263,25 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
         <p>
           As falas recentes da conversa com o Nino ficam no nosso servidor por até
           30 minutos depois da última mensagem, só para ele lembrar do que foi dito,
-          e depois são apagadas. Não guardamos o texto das conversas no banco de
-          dados.
+          e depois são apagadas.
+        </p>
+        <p>
+          Para melhorar o Nino, se você concordar no aviso da própria conversa,
+          guardamos o texto da sua mensagem e da resposta depois de tentar
+          esconder CPF, CNPJ, cartão, telefone, e-mail, endereço, links e os nomes
+          da conta e dos membros do enxoval. Guardamos também rótulos (tema, tipo
+          de pedido, resultado e motivo de uma recusa), a versão das instruções,
+          faixas de tempo e de custo e a sua avaliação 👍 ou 👎. Nada disso fica
+          ligado à sua conta, ao enxoval, ao endereço IP ou à sessão, e registramos
+          só o dia, sem a hora. Se você não concordar, guardamos apenas os rótulos
+          e os números. Mensagens que indiquem risco à vida não têm o texto
+          guardado. Só a administração do Casa Mia tem acesso, e o texto é apagado
+          automaticamente em {NINO_CONVERSATION_RETENTION_DAYS} dias. Esconder
+          dados não garante anonimato: o que você escreve livremente pode conter
+          dados pessoais, então evite enviá-los. Como não há ligação com a conta,
+          não conseguimos localizar nem apagar a conversa de uma pessoa a pedido;
+          por isso o prazo é curto. Os rótulos, sem o texto, também vão ao PostHog,
+          nossa ferramenta de métricas, junto do identificador da conta.
         </p>
         <p>
           Para sugerir mais rápido e sem repetir consultas, mantemos um catálogo
@@ -282,7 +301,10 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
         são mantidos por até seis meses e removidos depois desse prazo. O IP de
         tentativas de login que falharam é removido em um dia, e o de bloqueios
         encerrados, seis meses depois do fim. As falas recentes da conversa com o
-        Nino ficam guardadas por até 30 minutos depois da última mensagem. Os
+        Nino ficam guardadas por até 30 minutos depois da última mensagem. As
+        conversas guardadas sem identificação para melhorar o Nino são apagadas em{" "}
+        {NINO_CONVERSATION_RETENTION_DAYS} dias, e os números de cada pedido (tempo,
+        custo e resultado, sem texto), em 180 dias. Os
         aparelhos ligados à conta são mantidos enquanto ela existir. Os dados da conta e as listas são mantidos
         enquanto a conta existir. Se ela for desativada, as listas são preservadas
         até que você peça a exclusão dos dados. Os registros técnicos do

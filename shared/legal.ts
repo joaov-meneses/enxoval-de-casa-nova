@@ -1,6 +1,6 @@
 export const SUPPORT_EMAIL = 'contato@devspot.com.br';
 export const LEGAL_UPDATED = '6 de novembro de 2026';
-/** A política de privacidade mudou depois dos termos (Nino com Claude, da Anthropic, e histórico de 30 min). */
+/** A política de privacidade mudou depois dos termos (Nino com Claude, histórico de 30 min e conversas sem identificação por 30 dias). */
 export const PRIVACY_UPDATED = '14 de dezembro de 2026';
 export const MERCHANT = {
   name: 'DEVSPOT TECNOLOGIA LTDA',

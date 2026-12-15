@@ -44,3 +44,12 @@ test('sem sessão não confirma pedido e mantém alternativa de contato', async 
   await expect(page.getByRole('link', { name: 'contato@devspot.com.br', exact: true })).toHaveAttribute('href', 'mailto:contato@devspot.com.br');
   await expect(page.getByText('O Casa Mia ainda não foi lançado.', { exact: false })).toHaveCount(0);
 });
+
+test('a privacidade diz o que se guarda das conversas com o Nino e os limites', async ({ page }) => {
+  await page.goto('/privacidade');
+  const main = page.locator('body');
+  await expect(main).toContainText('30 dias');
+  await expect(main).toContainText('não garante anonimato');
+  await expect(main).toContainText('não conseguimos localizar nem apagar');
+  await expect(main).toContainText('administração do Casa Mia');
+});
